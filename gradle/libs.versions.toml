@@ -7,7 +7,7 @@ jsonschema-generator = "5.0.0"
 quarkus-bom = { module = "io.quarkus.platform:quarkus-bom", version.ref = "quarkus" }
 
 # Static analysis
-errorprone-core = { module = "com.google.errorprone:error_prone_core", version = "2.49.0" }
+errorprone-core = { module = "com.google.errorprone:error_prone_core", version = "2.53.0" }
 nullaway = { module = "com.uber.nullaway:nullaway", version = "0.14.4" }
 
 # Quarkus (versions managed by quarkus-bom)
