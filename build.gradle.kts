@@ -45,6 +45,7 @@ dependencies {
     implementation(libs.flyway.database.postgresql)
 
     implementation(libs.jakarta.data.api)
+    annotationProcessor(enforcedPlatform(libs.quarkus.bom))
     annotationProcessor(libs.quarkus.data.processor)
 
     implementation(libs.json.schema.validator)
