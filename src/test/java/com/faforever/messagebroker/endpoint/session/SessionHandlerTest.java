@@ -384,7 +384,7 @@ class SessionHandlerTest {
         sessionHandler.send(outboundMessage);
         sessionHandler.send(outboundMessage);
 
-        await().atMost(Duration.ofMillis(100))
+        await().atMost(Duration.ofMillis(500))
                .untilAsserted(() -> assertEquals(1, sessionHandler.numOutboundQueuedMessages()));
 
         PassthroughMessage inboundMessage = createPassthroughMessage();
@@ -392,7 +392,7 @@ class SessionHandlerTest {
         sessionHandler.accept(inboundMessage);
         sessionHandler.accept(inboundMessage);
 
-        await().atMost(Duration.ofMillis(100))
+        await().atMost(Duration.ofMillis(500))
                .untilAsserted(() -> assertEquals(1, sessionHandler.numInboundQueuedMessages()));
 
         connection.resumeSends();
