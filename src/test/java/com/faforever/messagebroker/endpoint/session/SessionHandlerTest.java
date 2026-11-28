@@ -381,6 +381,9 @@ class SessionHandlerTest {
 
         ConnectionMessage.Pong outboundMessage = new ConnectionMessage.Pong("");
         sessionHandler.send(outboundMessage);
+        await().atMost(Duration.ofMillis(500))
+               .untilAsserted(() -> assertEquals(0, sessionHandler.numOutboundQueuedMessages()));
+
         sessionHandler.send(outboundMessage);
         sessionHandler.send(outboundMessage);
 
@@ -389,6 +392,9 @@ class SessionHandlerTest {
 
         PassthroughMessage inboundMessage = createPassthroughMessage();
         sessionHandler.accept(inboundMessage);
+        await().atMost(Duration.ofMillis(500))
+               .untilAsserted(() -> assertEquals(0, sessionHandler.numInboundQueuedMessages()));
+
         sessionHandler.accept(inboundMessage);
         sessionHandler.accept(inboundMessage);
 
