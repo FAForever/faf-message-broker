@@ -1,6 +1,5 @@
 package com.faforever.messagebroker.endpoint.session;
 
-import com.faforever.messagebroker.session.LobbyConnection;
 import com.faforever.messagebroker.message.MessageBroker;
 import com.faforever.messagebroker.message.client.ConnectionMessage;
 import com.faforever.messagebroker.message.client.PassthroughMessage;
@@ -8,6 +7,7 @@ import com.faforever.messagebroker.message.client.ProtocolMessage;
 import com.faforever.messagebroker.message.service.InboundPassthroughMessage;
 import com.faforever.messagebroker.policy.PolicyClient;
 import com.faforever.messagebroker.policy.PolicyContents;
+import com.faforever.messagebroker.session.LobbyConnection;
 import com.faforever.messagebroker.session.SessionHandler;
 import com.faforever.messagebroker.session.UserAgent;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -29,6 +29,7 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.node.StringNode;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -38,6 +39,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.LongAdder;
 
+import static org.awaitility.Awaitility.await;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -347,14 +349,16 @@ class SessionHandlerTest {
         sessionHandler.accept(message);
         sessionHandler.accept(message);
 
-        verify(messageBroker, atMostOnce()).handleInboundMessage(new InboundPassthroughMessage(sessionHandler.sessionId(), playerId, message));
+        verify(messageBroker, atMostOnce()).handleInboundMessage(
+                new InboundPassthroughMessage(sessionHandler.sessionId(), playerId, message));
 
         Thread.startVirtualThread(sessionHandler::close);
 
         acceptLatch.countDown();
         incomingLatch.await();
 
-        verify(messageBroker, times(2)).handleInboundMessage(new InboundPassthroughMessage(sessionHandler.sessionId(), playerId, message));
+        verify(messageBroker, times(2)).handleInboundMessage(
+                new InboundPassthroughMessage(sessionHandler.sessionId(), playerId, message));
         connection.waitUntilClosed();
     }
 
@@ -380,15 +384,16 @@ class SessionHandlerTest {
         sessionHandler.send(outboundMessage);
         sessionHandler.send(outboundMessage);
 
-        assertEquals(1, sessionHandler.numOutboundQueuedMessages());
+        await().atMost(Duration.ofMillis(100))
+               .untilAsserted(() -> assertEquals(1, sessionHandler.numOutboundQueuedMessages()));
 
         PassthroughMessage inboundMessage = createPassthroughMessage();
         sessionHandler.accept(inboundMessage);
         sessionHandler.accept(inboundMessage);
         sessionHandler.accept(inboundMessage);
 
-
-        assertEquals(1, sessionHandler.numInboundQueuedMessages());
+        await().atMost(Duration.ofMillis(100))
+               .untilAsserted(() -> assertEquals(1, sessionHandler.numInboundQueuedMessages()));
 
         connection.resumeSends();
     }
