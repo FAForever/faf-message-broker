@@ -48,7 +48,7 @@ dependencies {
     implementation("jakarta.data:jakarta.data-api")
     annotationProcessor("io.quarkus:quarkus-data-processor:${property("quarkusPlatformVersion")}")
 
-    implementation("com.networknt:json-schema-validator:3.0.8")
+    implementation("com.networknt:json-schema-validator:3.0.9")
 
     val jsonSchemaVersion = "5.0.0"
     implementation("com.github.victools:jsonschema-generator:$jsonSchemaVersion")
