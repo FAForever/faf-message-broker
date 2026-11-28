@@ -4,12 +4,11 @@ import net.ltgt.gradle.nullaway.nullaway
 
 plugins {
     java
-    id("io.quarkus")
-    id("org.gradlex.extra-java-module-info") version("1.14.2")
-    id("net.ltgt.errorprone") version ("5.1.0")
-    id("net.ltgt.nullaway") version ("3.0.0")
-    id("com.adarshr.test-logger") version "4.0.0"
-
+    alias(libs.plugins.quarkus)
+    alias(libs.plugins.extra.java.module.info)
+    alias(libs.plugins.errorprone)
+    alias(libs.plugins.nullaway)
+    alias(libs.plugins.test.logger)
 }
 
 group = "com.faforever"
@@ -21,48 +20,47 @@ repositories {
 }
 
 dependencies {
-    errorprone("com.uber.nullaway:nullaway:0.13.4")
-    errorprone("com.google.errorprone:error_prone_core:2.49.0")
+    errorprone(libs.nullaway)
+    errorprone(libs.errorprone.core)
 
-    implementation(enforcedPlatform("io.quarkus.platform:quarkus-bom:${property("quarkusPlatformVersion")}"))
-    implementation("io.quarkus:quarkus-container-image-docker")
-    implementation("io.quarkus:quarkus-messaging-rabbitmq")
-    implementation("io.quarkus:quarkus-websockets-next")
-    implementation("io.quarkus:quarkus-config-yaml")
-    implementation("io.quarkus:quarkus-jackson")
-    implementation("io.quarkus:quarkus-hibernate-orm")
-    implementation("io.quarkus:quarkus-data-processor")
-    implementation("io.quarkus:quarkus-arc")
-    implementation("io.quarkus:quarkus-smallrye-jwt")
-    implementation("io.quarkus:quarkus-smallrye-jwt-build")
-    implementation("io.quarkus:quarkus-smallrye-health")
-    implementation("io.quarkus:quarkus-logging-json")
-    implementation("io.quarkus:quarkus-rest-jackson")
-    implementation("io.quarkus:quarkus-rest-client-jackson")
-    implementation("io.quarkus:quarkus-jdbc-postgresql")
-    implementation("io.quarkus:quarkus-flyway")
-    implementation("io.quarkus:quarkus-scheduler")
-    implementation("io.quarkus:quarkus-micrometer-registry-prometheus")
-    implementation("org.flywaydb:flyway-database-postgresql")
+    implementation(enforcedPlatform(libs.quarkus.bom))
+    implementation(libs.quarkus.container.image.docker)
+    implementation(libs.quarkus.messaging.rabbitmq)
+    implementation(libs.quarkus.websockets.next)
+    implementation(libs.quarkus.config.yaml)
+    implementation(libs.quarkus.jackson)
+    implementation(libs.quarkus.hibernate.orm)
+    implementation(libs.quarkus.data.processor)
+    implementation(libs.quarkus.arc)
+    implementation(libs.quarkus.smallrye.jwt)
+    implementation(libs.quarkus.smallrye.jwt.build)
+    implementation(libs.quarkus.smallrye.health)
+    implementation(libs.quarkus.logging.json)
+    implementation(libs.quarkus.rest.jackson)
+    implementation(libs.quarkus.rest.client.jackson)
+    implementation(libs.quarkus.jdbc.postgresql)
+    implementation(libs.quarkus.flyway)
+    implementation(libs.quarkus.scheduler)
+    implementation(libs.quarkus.micrometer.registry.prometheus)
+    implementation(libs.flyway.database.postgresql)
 
-    implementation("jakarta.data:jakarta.data-api")
-    annotationProcessor("io.quarkus:quarkus-data-processor:${property("quarkusPlatformVersion")}")
+    implementation(libs.jakarta.data.api)
+    annotationProcessor(enforcedPlatform(libs.quarkus.bom))
+    annotationProcessor(libs.quarkus.data.processor)
 
-    implementation("com.networknt:json-schema-validator:3.0.9")
+    implementation(libs.json.schema.validator)
 
-    val jsonSchemaVersion = "5.0.0"
-    implementation("com.github.victools:jsonschema-generator:$jsonSchemaVersion")
-    implementation("com.github.victools:jsonschema-module-jackson:$jsonSchemaVersion")
+    implementation(libs.jsonschema.generator)
+    implementation(libs.jsonschema.module.jackson)
 
-    val lombokVersion = "1.18.42"
-    implementation("org.projectlombok:lombok:$lombokVersion")
-    annotationProcessor("org.projectlombok:lombok:$lombokVersion")
+    implementation(libs.lombok)
+    annotationProcessor(libs.lombok)
 
-    testImplementation("io.quarkus:quarkus-junit")
-    testImplementation("io.quarkus:quarkus-junit-component")
-    testImplementation("io.quarkus:quarkus-junit-mockito")
-    testImplementation("org.hamcrest:hamcrest")
-    testImplementation("org.skyscreamer:jsonassert:1.5.3")
+    testImplementation(libs.quarkus.junit)
+    testImplementation(libs.quarkus.junit.component)
+    testImplementation(libs.quarkus.junit.mockito)
+    testImplementation(libs.hamcrest)
+    testImplementation(libs.jsonassert)
 }
 
 testlogger {

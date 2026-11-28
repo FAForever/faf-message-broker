@@ -1,0 +1,53 @@
+[versions]
+quarkus = "4.0.0.Beta1"
+jsonschema-generator = "5.0.0"
+
+[libraries]
+# Platforms
+quarkus-bom = { module = "io.quarkus.platform:quarkus-bom", version.ref = "quarkus" }
+
+# Static analysis
+errorprone-core = { module = "com.google.errorprone:error_prone_core", version = "2.49.0" }
+nullaway = { module = "com.uber.nullaway:nullaway", version = "0.13.4" }
+
+# Quarkus (versions managed by quarkus-bom)
+quarkus-container-image-docker = { module = "io.quarkus:quarkus-container-image-docker" }
+quarkus-messaging-rabbitmq = { module = "io.quarkus:quarkus-messaging-rabbitmq" }
+quarkus-websockets-next = { module = "io.quarkus:quarkus-websockets-next" }
+quarkus-config-yaml = { module = "io.quarkus:quarkus-config-yaml" }
+quarkus-jackson = { module = "io.quarkus:quarkus-jackson" }
+quarkus-hibernate-orm = { module = "io.quarkus:quarkus-hibernate-orm" }
+quarkus-data-processor = { module = "io.quarkus:quarkus-data-processor" }
+quarkus-arc = { module = "io.quarkus:quarkus-arc" }
+quarkus-smallrye-jwt = { module = "io.quarkus:quarkus-smallrye-jwt" }
+quarkus-smallrye-jwt-build = { module = "io.quarkus:quarkus-smallrye-jwt-build" }
+quarkus-smallrye-health = { module = "io.quarkus:quarkus-smallrye-health" }
+quarkus-logging-json = { module = "io.quarkus:quarkus-logging-json" }
+quarkus-rest-jackson = { module = "io.quarkus:quarkus-rest-jackson" }
+quarkus-rest-client-jackson = { module = "io.quarkus:quarkus-rest-client-jackson" }
+quarkus-jdbc-postgresql = { module = "io.quarkus:quarkus-jdbc-postgresql" }
+quarkus-flyway = { module = "io.quarkus:quarkus-flyway" }
+quarkus-scheduler = { module = "io.quarkus:quarkus-scheduler" }
+quarkus-micrometer-registry-prometheus = { module = "io.quarkus:quarkus-micrometer-registry-prometheus" }
+quarkus-junit = { module = "io.quarkus:quarkus-junit" }
+quarkus-junit-component = { module = "io.quarkus:quarkus-junit-component" }
+quarkus-junit-mockito = { module = "io.quarkus:quarkus-junit-mockito" }
+
+# Versions managed by quarkus-bom
+flyway-database-postgresql = { module = "org.flywaydb:flyway-database-postgresql" }
+jakarta-data-api = { module = "jakarta.data:jakarta.data-api" }
+hamcrest = { module = "org.hamcrest:hamcrest" }
+
+# Other
+json-schema-validator = { module = "com.networknt:json-schema-validator", version = "3.0.8" }
+jsonschema-generator = { module = "com.github.victools:jsonschema-generator", version.ref = "jsonschema-generator" }
+jsonschema-module-jackson = { module = "com.github.victools:jsonschema-module-jackson", version.ref = "jsonschema-generator" }
+lombok = { module = "org.projectlombok:lombok", version = "1.18.42" }
+jsonassert = { module = "org.skyscreamer:jsonassert", version = "1.5.3" }
+
+[plugins]
+quarkus = { id = "io.quarkus", version.ref = "quarkus" }
+extra-java-module-info = { id = "org.gradlex.extra-java-module-info", version = "1.14.2" }
+errorprone = { id = "net.ltgt.errorprone", version = "5.1.0" }
+nullaway = { id = "net.ltgt.nullaway", version = "3.0.0" }
+test-logger = { id = "com.adarshr.test-logger", version = "4.0.0" }
