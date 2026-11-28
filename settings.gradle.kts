@@ -5,7 +5,7 @@ pluginManagement {
         mavenLocal()
     }
     plugins {
-        id("io.quarkus") version "4.0.0.Beta1"
+        id("io.quarkus") version "4.0.1"
     }
 }
 rootProject.name = "faf-message-broker"
