@@ -40,7 +40,7 @@ hamcrest = { module = "org.hamcrest:hamcrest" }
 awaitility = { module = "org.awaitility:awaitility" }
 
 # Other
-json-schema-validator = { module = "com.networknt:json-schema-validator", version = "3.0.8" }
+json-schema-validator = { module = "com.networknt:json-schema-validator", version = "3.0.9" }
 jsonschema-generator = { module = "com.github.victools:jsonschema-generator", version.ref = "jsonschema-generator" }
 jsonschema-module-jackson = { module = "com.github.victools:jsonschema-module-jackson", version.ref = "jsonschema-generator" }
 lombok = { module = "org.projectlombok:lombok", version = "1.18.48" }
