@@ -8,7 +8,7 @@ quarkus-bom = { module = "io.quarkus.platform:quarkus-bom", version.ref = "quark
 
 # Static analysis
 errorprone-core = { module = "com.google.errorprone:error_prone_core", version = "2.49.0" }
-nullaway = { module = "com.uber.nullaway:nullaway", version = "0.13.4" }
+nullaway = { module = "com.uber.nullaway:nullaway", version = "0.14.4" }
 
 # Quarkus (versions managed by quarkus-bom)
 quarkus-container-image-docker = { module = "io.quarkus:quarkus-container-image-docker" }
