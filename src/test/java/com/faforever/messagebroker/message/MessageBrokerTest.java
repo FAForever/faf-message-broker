@@ -238,7 +238,7 @@ class MessageBrokerTest {
             Metadata metadata = sentMessage.getMetadata();
             OutgoingRabbitMQMetadata outgoingRabbitMQMetadata = metadata.get(OutgoingRabbitMQMetadata.class)
                                                                         .orElseThrow();
-            assertEquals("lobby.route." + COMMAND, outgoingRabbitMQMetadata.getRoutingKey());
+            assertEquals("inbound.faf.route." + COMMAND, outgoingRabbitMQMetadata.getRoutingKey());
         }
 
         @Test
@@ -258,7 +258,7 @@ class MessageBrokerTest {
             Metadata metadata = sentMessage.getMetadata();
             OutgoingRabbitMQMetadata outgoingRabbitMQMetadata = metadata.get(OutgoingRabbitMQMetadata.class)
                                                                         .orElseThrow();
-            assertEquals("lobby.legacy." + COMMAND, outgoingRabbitMQMetadata.getRoutingKey());
+            assertEquals("inbound.faf.legacy." + COMMAND, outgoingRabbitMQMetadata.getRoutingKey());
         }
 
         @Test
@@ -287,7 +287,7 @@ class MessageBrokerTest {
             Metadata metadata = sentMessage.getMetadata();
             OutgoingRabbitMQMetadata outgoingRabbitMQMetadata = metadata.get(OutgoingRabbitMQMetadata.class)
                                                                         .orElseThrow();
-            assertEquals("gpg.Test", outgoingRabbitMQMetadata.getRoutingKey());
+            assertEquals("inbound.gpg.Test", outgoingRabbitMQMetadata.getRoutingKey());
         }
 
         @Test
@@ -319,7 +319,7 @@ class MessageBrokerTest {
             Metadata metadata = sentMessage.getMetadata();
             OutgoingRabbitMQMetadata outgoingRabbitMQMetadata = metadata.get(OutgoingRabbitMQMetadata.class)
                                                                         .orElseThrow();
-            assertEquals("lobby.route." + COMMAND, outgoingRabbitMQMetadata.getRoutingKey());
+            assertEquals("inbound.faf.route." + COMMAND, outgoingRabbitMQMetadata.getRoutingKey());
         }
 
         private InboundPassthroughMessage createInboundMessage(Map<String, ? extends JsonNode> properties) {
