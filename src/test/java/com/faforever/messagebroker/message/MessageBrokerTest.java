@@ -143,7 +143,7 @@ class MessageBrokerTest {
         @Test
         @TestConfigProperty(key = "faf.player-session-status-refresh-period", value = "1m")
         void testRequestedPlayerStatusNoPlayerOnline() {
-            messageBroker.handlePlayerSessionRequest(Message.of(Map.of(), Metadata.of(OutgoingRabbitMQMetadata.builder()
+            messageBroker.handlePlayerSessionRequest(Message.of(new Object(), Metadata.of(OutgoingRabbitMQMetadata.builder()
                                                                                                               .withReplyTo(
                                                                                                                       "test.queue")
                                                                                                               .build()

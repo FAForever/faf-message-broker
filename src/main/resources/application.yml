@@ -42,48 +42,53 @@ mp:
         connector: smallrye-rabbitmq
         exchange:
           durable: true
-          name: lobby-message-outbound
+          name: client-message
         queue:
           durable: false
           auto-delete: true
           exclusive: true
           name: broker.message.outbound.${faf.instance-id}
+        routing-keys: outbound.#
       lobby-schema-registration:
         connector: smallrye-rabbitmq
         exchange:
           durable: true
-          name: lobby-schema-register
+          name: faf-lobby
         queue:
           durable: false
           auto-delete: true
           exclusive: true
           name: broker.schema.registration.${faf.instance-id}
+        routing-keys: schema.update.#
       player-active-request:
         connector: smallrye-rabbitmq
         exchange:
           durable: true
-          name: lobby-session-request
+          name: faf-lobby
         queue:
           durable: false
           auto-delete: true
           exclusive: true
           name: broker.session.request.${faf.instance-id}
+        routing-keys: request.player.session
     outgoing:
       lobby-inbound:
         connector: smallrye-rabbitmq
         exchange:
           durable: true
-          name: lobby-message-inbound
+          name: client-message
       player-connection:
         connector: smallrye-rabbitmq
         exchange:
           durable: true
-          name: lobby-session-state
+          name: faf-lobby
+        default-routing-key: player.session.update
       lobby-schema-request:
         connector: smallrye-rabbitmq
         exchange:
           durable: true
-          name: lobby-schema-request
+          name: faf-lobby
+        default-routing-key: request.schema
 
   jwt:
     verify:
@@ -126,6 +131,8 @@ rabbitmq-virtual-host: ${RABBITMQ_VHOST:/faf-core}
         "com.faforever":
           level: DEBUG
         "io.quarkus.websockets.next.traffic":
+          level: DEBUG
+        "io.smallrye.reactive.messaging":
           level: DEBUG
     websockets-next:
       server:

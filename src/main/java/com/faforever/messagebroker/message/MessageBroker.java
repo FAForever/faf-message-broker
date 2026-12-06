@@ -179,7 +179,7 @@ public class MessageBroker {
 
     @Incoming("player-active-request")
     @Counted("faf.player.session.requests")
-    CompletionStage<Void> handlePlayerSessionRequest(Message<Map<String, String>> message) {
+    CompletionStage<Void> handlePlayerSessionRequest(Message<Object> message) {
         Metadata metadata = message.getMetadata(IncomingRabbitMQMetadata.class)
                                    .map(IncomingRabbitMQMetadata::getReplyTo)
                                    .map(replyTo -> OutgoingRabbitMQMetadata.builder()
@@ -215,7 +215,7 @@ public class MessageBroker {
                     return;
                 }
 
-                String routingKey = "lobby." + route + "." + lobbyPassthrough.command();
+                String routingKey = "inbound.faf." + route + "." + lobbyPassthrough.command();
                 final OutgoingRabbitMQMetadata metadata = OutgoingRabbitMQMetadata.builder()
                                                                                   .withRoutingKey(routingKey)
                                                                                   .build();
@@ -229,7 +229,7 @@ public class MessageBroker {
                     return;
                 }
 
-                String routingKey = "gpg." + gpgPassthrough.command();
+                String routingKey = "inbound.gpg." + gpgPassthrough.command();
                 final OutgoingRabbitMQMetadata metadata = OutgoingRabbitMQMetadata.builder()
                                                                                   .withRoutingKey(routingKey)
                                                                                   .build();

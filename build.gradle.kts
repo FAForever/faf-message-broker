@@ -1,4 +1,5 @@
 import com.adarshr.gradle.testlogger.theme.ThemeType
+import io.quarkus.gradle.tasks.QuarkusDev
 import net.ltgt.gradle.errorprone.errorprone
 import net.ltgt.gradle.nullaway.nullaway
 
@@ -113,4 +114,8 @@ tasks.withType<JavaCompile> {
             excludedFieldAnnotations.add("io.quarkus.test.junit.mockito.InjectSpy")
         }
     }
+}
+
+tasks.withType<QuarkusDev> {
+    notCompatibleWithConfigurationCache("Access disallowed types")
 }
