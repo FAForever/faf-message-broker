@@ -34,6 +34,8 @@ faf:
   publish-unknown-messages: ${PUBLISH_UNKNOWN_MESSAGES:false}
   unknown-message-route: ${UNKNOWN_MESSAGE_ROUTE:legacy}
   max-message-queue-size: ${MAX_MESSAGE_QUEUE_SIZE:100}
+  lobby-exchange: ${LOBBY_EXCHANGE_NAME:faf-lobby}
+  client-exchange: ${CLIENT_EXCHANGE_NAME:client-message}
 
 mp:
   messaging:
@@ -42,7 +44,7 @@ mp:
         connector: smallrye-rabbitmq
         exchange:
           durable: true
-          name: client-message
+          name: ${faf.client-exchange}
         queue:
           durable: false
           auto-delete: true
@@ -53,7 +55,7 @@ mp:
         connector: smallrye-rabbitmq
         exchange:
           durable: true
-          name: faf-lobby
+          name: ${faf.lobby-exchange}
         queue:
           durable: false
           auto-delete: true
@@ -64,7 +66,7 @@ mp:
         connector: smallrye-rabbitmq
         exchange:
           durable: true
-          name: faf-lobby
+          name: ${faf.lobby-exchange}
         queue:
           durable: false
           auto-delete: true
@@ -76,18 +78,18 @@ mp:
         connector: smallrye-rabbitmq
         exchange:
           durable: true
-          name: client-message
+          name: ${faf.client-exchange}
       player-connection:
         connector: smallrye-rabbitmq
         exchange:
           durable: true
-          name: faf-lobby
+          name: ${faf.lobby-exchange}
         default-routing-key: player.session.update
       lobby-schema-request:
         connector: smallrye-rabbitmq
         exchange:
           durable: true
-          name: faf-lobby
+          name: ${faf.lobby-exchange}
         default-routing-key: request.schema
 
   jwt:
