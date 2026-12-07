@@ -27,15 +27,18 @@ quarkus:
 
 faf:
   use-policy-server: ${USE_POLICY_SERVER:false}
-  instance-id: ${HOSTNAME:local}
-  ping-interval: ${PING_INTERVAL:1m}
   player-session-status-refresh-period: ${STATUS_REFRESH_PERIOD:1m}
   real-ip-header: ${REAL_IP_HEADER:X-Real-IP}
   publish-unknown-messages: ${PUBLISH_UNKNOWN_MESSAGES:false}
   unknown-message-route: ${UNKNOWN_MESSAGE_ROUTE:legacy}
   max-message-queue-size: ${MAX_MESSAGE_QUEUE_SIZE:100}
-  lobby-exchange: ${LOBBY_EXCHANGE_NAME:faf-lobby}
-  client-exchange: ${CLIENT_EXCHANGE_NAME:client-message}
+
+reference:
+  faf:
+    ping-interval: ${PING_INTERVAL:1m}
+    instance-id: ${HOSTNAME:local}
+    lobby-exchange: ${LOBBY_EXCHANGE_NAME:faf-lobby}
+    client-exchange: ${CLIENT_EXCHANGE_NAME:client-message}
 
 mp:
   messaging:
@@ -44,52 +47,52 @@ mp:
         connector: smallrye-rabbitmq
         exchange:
           durable: true
-          name: ${faf.client-exchange}
+          name: ${reference.faf.client-exchange}
         queue:
           durable: false
           auto-delete: true
           exclusive: true
-          name: broker.message.outbound.${faf.instance-id}
+          name: broker.message.outbound.${reference.faf.instance-id}
         routing-keys: outbound.#
       lobby-schema-registration:
         connector: smallrye-rabbitmq
         exchange:
           durable: true
-          name: ${faf.lobby-exchange}
+          name: ${reference.faf.lobby-exchange}
         queue:
           durable: false
           auto-delete: true
           exclusive: true
-          name: broker.schema.registration.${faf.instance-id}
+          name: broker.schema.registration.${reference.faf.instance-id}
         routing-keys: schema.update.#
       player-active-request:
         connector: smallrye-rabbitmq
         exchange:
           durable: true
-          name: ${faf.lobby-exchange}
+          name: ${reference.faf.lobby-exchange}
         queue:
           durable: false
           auto-delete: true
           exclusive: true
-          name: broker.session.request.${faf.instance-id}
+          name: broker.session.request.${reference.faf.instance-id}
         routing-keys: request.player.session
     outgoing:
       lobby-inbound:
         connector: smallrye-rabbitmq
         exchange:
           durable: true
-          name: ${faf.client-exchange}
+          name: ${reference.faf.client-exchange}
       player-connection:
         connector: smallrye-rabbitmq
         exchange:
           durable: true
-          name: ${faf.lobby-exchange}
+          name: ${reference.faf.lobby-exchange}
         default-routing-key: player.session.update
       lobby-schema-request:
         connector: smallrye-rabbitmq
         exchange:
           durable: true
-          name: ${faf.lobby-exchange}
+          name: ${reference.faf.lobby-exchange}
         default-routing-key: request.schema
 
   jwt:

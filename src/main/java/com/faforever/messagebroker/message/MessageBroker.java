@@ -170,7 +170,7 @@ public class MessageBroker {
     }
 
     @Timed(value = "faf.ping", histogram = true)
-    @Scheduled(every = "${faf.ping-interval}",
+    @Scheduled(every = "${reference.faf.ping-interval}",
                skipExecutionIf = Scheduled.ApplicationNotRunning.class,
                concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     void sendPing() {

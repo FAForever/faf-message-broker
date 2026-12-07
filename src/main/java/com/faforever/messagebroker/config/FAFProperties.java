@@ -12,17 +12,9 @@ public interface FAFProperties {
     @WithDefault("false")
     boolean usePolicyServer();
 
-    /// Name of the instance to create unique rabbitmq queues
-    @WithDefault("local")
-    String instanceId();
-
     /// How often an Existing state message should be sent out for each session
     @WithDefault("1m")
     Duration playerSessionStatusRefreshPeriod();
-
-    /// How often ping is sent out to registered sessions
-    @WithDefault("1m")
-    Duration pingInterval();
 
     /// How long consumers of the player session status message should consider it valid
     default Duration playerSessionStatusExpiry() {
