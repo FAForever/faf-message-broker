@@ -75,7 +75,7 @@ mp:
           auto-delete: true
           exclusive: true
           name: broker.session.request.${reference.faf.instance-id}
-        routing-keys: request.player.session
+        routing-keys: player.session.request
     outgoing:
       lobby-inbound:
         connector: smallrye-rabbitmq
@@ -93,7 +93,7 @@ mp:
         exchange:
           durable: true
           name: ${reference.faf.lobby-exchange}
-        default-routing-key: request.schema
+        default-routing-key: schema.request
 
   jwt:
     verify:
