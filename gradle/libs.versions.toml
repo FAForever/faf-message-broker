@@ -1,5 +1,5 @@
 [versions]
-quarkus = "4.0.1"
+quarkus = "4.0.2"
 jsonschema-generator = "5.0.0"
 
 [libraries]
