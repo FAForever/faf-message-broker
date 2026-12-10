@@ -1,6 +1,7 @@
 package com.faforever.messagebroker.session;
 
 import com.faforever.messagebroker.config.FAFProperties;
+import com.faforever.messagebroker.interceptor.cdi.MDCInterceptor;
 import com.faforever.messagebroker.interceptor.cdi.MDCPopulated;
 import com.faforever.messagebroker.message.MessageBroker;
 import com.faforever.messagebroker.message.client.ConnectionMessage;
@@ -10,6 +11,8 @@ import com.faforever.messagebroker.message.service.InboundPassthroughMessage;
 import com.faforever.messagebroker.micrometer.ProtocolMessageCommandResolver;
 import com.faforever.messagebroker.policy.PolicyClient;
 import com.faforever.messagebroker.policy.PolicyContents;
+import com.faforever.messagebroker.session.SessionExecutorProducer.Inbound;
+import com.faforever.messagebroker.session.SessionExecutorProducer.Outbound;
 import io.micrometer.core.annotation.Timed;
 import io.micrometer.core.aop.MeterTag;
 import io.micrometer.core.instrument.LongTaskTimer;
@@ -23,6 +26,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.eclipse.microprofile.jwt.JsonWebToken;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.MDC;
 import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.node.StringNode;
 
@@ -68,7 +72,10 @@ public class SessionHandler {
 
     public SessionHandler(MessageBroker messageBroker, FAFProperties fafProperties,
                           @RestClient PolicyClient policyClient, JWTParser jwtParser, MeterRegistry meterRegistry,
-                          SessionExecutorFactory sessionExecutorFactory) {
+                          @SuppressWarnings("CdiInjectionPointsInspection") @Inbound
+                          ThreadPoolExecutor incomingExecutor,
+                          @SuppressWarnings("CdiInjectionPointsInspection") @Outbound
+                          ThreadPoolExecutor outgoingExecutor) {
         this.outboundSendTimer = Timer.builder("faf.send")
                                       .tag("direction", "outbound")
                                       .publishPercentileHistogram()
@@ -86,12 +93,38 @@ public class SessionHandler {
         this.policyClient = policyClient;
         this.jwtParser = jwtParser;
         this.usePolicyServer = fafProperties.usePolicyServer();
-        this.incomingExecutor = sessionExecutorFactory.createExecutor(sessionId,
-                                                                      SessionExecutorFactory.Direction.INBOUND,
-                                                                      this::playerId);
-        this.outgoingExecutor = sessionExecutorFactory.createExecutor(sessionId,
-                                                                      SessionExecutorFactory.Direction.OUTBOUND,
-                                                                      this::playerId);
+        this.incomingExecutor = incomingExecutor;
+        this.outgoingExecutor = outgoingExecutor;
+    }
+
+    private void execute(Direction direction, Runnable task) {
+        ThreadPoolExecutor executor = switch (direction) {
+            case INBOUND -> incomingExecutor;
+            case OUTBOUND -> outgoingExecutor;
+        };
+        executor.execute(() -> {
+            populateMdc();
+            try {
+                task.run();
+            } catch (RuntimeException e) {
+                LOG.warn("Unable to send {} message", direction, e);
+            } finally {
+                clearMdc();
+            }
+        });
+    }
+
+    private void populateMdc() {
+        MDC.put(MDCInterceptor.SESSION_ID, String.valueOf(sessionId));
+        Integer playerId = this.playerId;
+        if (playerId != null) {
+            MDC.put(MDCInterceptor.PLAYER_ID, String.valueOf(playerId));
+        }
+    }
+
+    private static void clearMdc() {
+        MDC.remove(MDCInterceptor.SESSION_ID);
+        MDC.remove(MDCInterceptor.PLAYER_ID);
     }
 
     @MDCPopulated
@@ -169,8 +202,9 @@ public class SessionHandler {
         LOG.info("Session closed");
     }
 
+    @MDCPopulated
     public void send(ProtocolMessage.Outgoing message) {
-        outgoingExecutor.execute(() -> {
+        execute(Direction.OUTBOUND, () -> {
             LobbyConnection connection = this.connection;
             if (connection == null) {
                 throw new IllegalStateException("No connection set for session");
@@ -199,7 +233,7 @@ public class SessionHandler {
                                  resolver = ProtocolMessageCommandResolver.class) ProtocolMessage.Incoming message) {
         switch (message) {
             case ConnectionMessage.Incoming connectionMessage -> handleConnectionMessage(connectionMessage);
-            case PassthroughMessage passthrough -> incomingExecutor.execute(() -> {
+            case PassthroughMessage passthrough -> execute(Direction.INBOUND, () -> {
                 try {
                     authenticatedLatch.await();
                 } catch (InterruptedException e) {
@@ -304,5 +338,9 @@ public class SessionHandler {
 
     public int numInboundQueuedMessages() {
         return incomingExecutor.getQueue().size();
+    }
+
+    private enum Direction {
+        INBOUND, OUTBOUND
     }
 }
