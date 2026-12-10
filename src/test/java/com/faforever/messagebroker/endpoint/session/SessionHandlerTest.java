@@ -1,5 +1,6 @@
 package com.faforever.messagebroker.endpoint.session;
 
+import com.faforever.messagebroker.config.FAFProperties;
 import com.faforever.messagebroker.message.MessageBroker;
 import com.faforever.messagebroker.message.client.ConnectionMessage;
 import com.faforever.messagebroker.message.client.PassthroughMessage;
@@ -8,16 +9,21 @@ import com.faforever.messagebroker.message.service.InboundPassthroughMessage;
 import com.faforever.messagebroker.policy.PolicyClient;
 import com.faforever.messagebroker.policy.PolicyContents;
 import com.faforever.messagebroker.session.LobbyConnection;
+import com.faforever.messagebroker.session.SessionExecutorFactory;
 import com.faforever.messagebroker.session.SessionHandler;
 import com.faforever.messagebroker.session.UserAgent;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.quarkus.test.InjectMock;
 import io.quarkus.test.component.QuarkusComponentTest;
 import io.quarkus.test.component.TestConfigProperty;
 import io.smallrye.jwt.auth.principal.JWTParser;
 import io.smallrye.jwt.auth.principal.ParseException;
+import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Alternative;
 import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
 import org.eclipse.microprofile.jwt.JsonWebToken;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -29,7 +35,6 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.node.StringNode;
 
-import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -37,9 +42,13 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.function.Supplier;
 
-import static org.awaitility.Awaitility.await;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -48,11 +57,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.Mockito.atMostOnce;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -64,6 +70,9 @@ class SessionHandlerTest {
 
     @Inject
     SessionHandler sessionHandler;
+
+    @Inject
+    TestSessionExecutorFactory executorFactory;
 
     @InjectMock
     private MessageBroker messageBroker;
@@ -92,6 +101,8 @@ class SessionHandlerTest {
         PassthroughMessage message = createPassthroughMessage();
 
         sessionHandler.accept(message);
+        // The message is now being processed and is blocked waiting for authentication
+        executorFactory.inbound().awaitTaskStarted();
         verifyNoInteractions(messageBroker);
 
         int playerId = 1;
@@ -101,7 +112,8 @@ class SessionHandlerTest {
         when(jwtParser.parse("")).thenReturn(jsonWebToken);
 
         sessionHandler.accept(new ConnectionMessage.AuthenticateRequest("", "", ""));
-        verify(messageBroker, timeout(1000)).handleInboundMessage(
+        executorFactory.inbound().awaitTaskCompleted();
+        verify(messageBroker).handleInboundMessage(
                 new InboundPassthroughMessage(sessionHandler.sessionId(), playerId, message));
     }
 
@@ -246,7 +258,8 @@ class SessionHandlerTest {
 
         PassthroughMessage message = createPassthroughMessage();
         sessionHandler.accept(message);
-        verify(messageBroker, timeout(1000)).handleInboundMessage(
+        executorFactory.inbound().awaitTaskCompleted();
+        verify(messageBroker).handleInboundMessage(
                 new InboundPassthroughMessage(sessionHandler.sessionId(), playerId, message));
     }
 
@@ -306,16 +319,18 @@ class SessionHandlerTest {
 
     @Test
     void testCloseSendsRemainingOutboundMessages() throws Exception {
-
-        connection.pauseSends();
+        ExecutorControl outbound = executorFactory.outbound();
+        outbound.pause();
 
         ConnectionMessage.Pong message = new ConnectionMessage.Pong("");
         sessionHandler.send(message);
         sessionHandler.send(message);
 
         Thread.startVirtualThread(sessionHandler::close);
+        outbound.awaitShutdownRequest();
+        assertEquals(0, connection.getNumMessagesSent());
 
-        connection.resumeSends();
+        outbound.resume();
 
         assertEquals(message, connection.waitForNextMessage());
         assertEquals(message, connection.waitForNextMessage());
@@ -333,33 +348,22 @@ class SessionHandlerTest {
 
         sessionHandler.accept(new ConnectionMessage.AuthenticateRequest("", "", ""));
 
-        CountDownLatch acceptLatch = new CountDownLatch(1);
-        CountDownLatch incomingLatch = new CountDownLatch(2);
-        doAnswer(_ -> {
-            try {
-                acceptLatch.await();
-            } catch (InterruptedException _) {
-                Thread.currentThread().interrupt();
-            }
-            incomingLatch.countDown();
-            return null;
-        }).when(messageBroker).handleInboundMessage(any(InboundPassthroughMessage.class));
+        ExecutorControl inbound = executorFactory.inbound();
+        inbound.pause();
 
         PassthroughMessage message = createPassthroughMessage();
         sessionHandler.accept(message);
         sessionHandler.accept(message);
 
-        verify(messageBroker, atMostOnce()).handleInboundMessage(
-                new InboundPassthroughMessage(sessionHandler.sessionId(), playerId, message));
-
         Thread.startVirtualThread(sessionHandler::close);
+        inbound.awaitShutdownRequest();
+        verify(messageBroker, never()).handleInboundMessage(any(InboundPassthroughMessage.class));
 
-        acceptLatch.countDown();
-        incomingLatch.await();
+        inbound.resume();
 
+        connection.waitUntilClosed();
         verify(messageBroker, times(2)).handleInboundMessage(
                 new InboundPassthroughMessage(sessionHandler.sessionId(), playerId, message));
-        connection.waitUntilClosed();
     }
 
     @Test
@@ -376,32 +380,37 @@ class SessionHandlerTest {
 
     @Test
     @TestConfigProperty(key = "faf.max-message-queue-size", value = "1")
-    void testMessagesDroppedAfterQueueLimit() {
-        connection.pauseSends();
+    void testMessagesDroppedAfterQueueLimit() throws Exception {
+        ExecutorControl outbound = executorFactory.outbound();
+        outbound.pause();
 
         ConnectionMessage.Pong outboundMessage = new ConnectionMessage.Pong("");
         sessionHandler.send(outboundMessage);
-        await().atMost(Duration.ofMillis(500))
-               .untilAsserted(() -> assertEquals(0, sessionHandler.numOutboundQueuedMessages()));
+        outbound.awaitTaskStarted();
+        assertEquals(0, sessionHandler.numOutboundQueuedMessages());
 
         sessionHandler.send(outboundMessage);
         sessionHandler.send(outboundMessage);
 
-        await().atMost(Duration.ofMillis(500))
-               .untilAsserted(() -> assertEquals(1, sessionHandler.numOutboundQueuedMessages()));
+        assertEquals(1, sessionHandler.numOutboundQueuedMessages());
+        assertEquals(1, outbound.rejectedCount());
+
+        ExecutorControl inbound = executorFactory.inbound();
+        inbound.pause();
 
         PassthroughMessage inboundMessage = createPassthroughMessage();
         sessionHandler.accept(inboundMessage);
-        await().atMost(Duration.ofMillis(500))
-               .untilAsserted(() -> assertEquals(0, sessionHandler.numInboundQueuedMessages()));
+        inbound.awaitTaskStarted();
+        assertEquals(0, sessionHandler.numInboundQueuedMessages());
 
         sessionHandler.accept(inboundMessage);
         sessionHandler.accept(inboundMessage);
 
-        await().atMost(Duration.ofMillis(500))
-               .untilAsserted(() -> assertEquals(1, sessionHandler.numInboundQueuedMessages()));
+        assertEquals(1, sessionHandler.numInboundQueuedMessages());
+        assertEquals(1, inbound.rejectedCount());
 
-        connection.resumeSends();
+        outbound.resume();
+        inbound.resume();
     }
 
     @Test
@@ -422,23 +431,110 @@ class SessionHandlerTest {
     @ApplicationScoped
     static class TestMeterRegistry extends SimpleMeterRegistry {}
 
+    /// Replaces the production executors with ones that tests can pause and observe, so that tests
+    /// synchronize on executor state rather than relying on timing.
+    @Singleton
+    @Alternative
+    @Priority(1)
+    static class TestSessionExecutorFactory extends SessionExecutorFactory {
+
+        private final int maxQueueSize;
+        private final ExecutorControl inbound = new ExecutorControl();
+        private final ExecutorControl outbound = new ExecutorControl();
+
+        TestSessionExecutorFactory(FAFProperties fafProperties, MeterRegistry meterRegistry) {
+            super(fafProperties, meterRegistry);
+            this.maxQueueSize = fafProperties.maxMessageQueueSize();
+        }
+
+        @Override
+        public ThreadPoolExecutor createExecutor(long sessionId, SessionExecutorFactory.Direction direction,
+                                                 Supplier<@Nullable Integer> playerIdSupplier) {
+            ExecutorControl control = switch (direction) {
+                case INBOUND -> inbound;
+                case OUTBOUND -> outbound;
+            };
+            return new ThreadPoolExecutor(0, 1, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>(maxQueueSize),
+                                          Thread.ofVirtual().factory(), (_, _) -> control.rejected.increment()) {
+                @Override
+                protected void beforeExecute(Thread t, Runnable r) {
+                    super.beforeExecute(t, r);
+                    control.started.release();
+                    try {
+                        control.gate.await();
+                    } catch (InterruptedException _) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+
+                @Override
+                protected void afterExecute(Runnable r, @Nullable Throwable t) {
+                    super.afterExecute(r, t);
+                    control.completed.release();
+                }
+
+                @Override
+                public void shutdown() {
+                    super.shutdown();
+                    control.shutdownRequest.countDown();
+                }
+            };
+        }
+
+        ExecutorControl inbound() {
+            return inbound;
+        }
+
+        ExecutorControl outbound() {
+            return outbound;
+        }
+    }
+
+    /// Lets tests control and observe the executor created for one direction of the session
+    private static class ExecutorControl {
+
+        private final Semaphore started = new Semaphore(0);
+        private final Semaphore completed = new Semaphore(0);
+        private final CountDownLatch shutdownRequest = new CountDownLatch(1);
+        private final LongAdder rejected = new LongAdder();
+        private volatile CountDownLatch gate = new CountDownLatch(0);
+
+        /// Holds tasks after they have been taken from the queue but before they run
+        private void pause() {
+            if (gate.getCount() == 0) {
+                gate = new CountDownLatch(1);
+            }
+        }
+
+        private void resume() {
+            gate.countDown();
+        }
+
+        /// Waits until a task has been taken from the queue and has begun executing
+        private void awaitTaskStarted() throws InterruptedException {
+            started.acquire();
+        }
+
+        /// Waits until a task has finished executing
+        private void awaitTaskCompleted() throws InterruptedException {
+            completed.acquire();
+        }
+
+        /// Waits until shutdown has been requested
+        private void awaitShutdownRequest() throws InterruptedException {
+            shutdownRequest.await();
+        }
+
+        private int rejectedCount() {
+            return rejected.intValue();
+        }
+    }
+
     private static class TestLobbyConnection implements LobbyConnection {
         private final BlockingQueue<ProtocolMessage.Outgoing> sentMessages = new ArrayBlockingQueue<>(10);
         private final LongAdder sentMessageCount = new LongAdder();
 
         private final CompletableFuture<@Nullable Void> closed = new CompletableFuture<>();
-
-        private CountDownLatch sendLatch = new CountDownLatch(0);
-
-        private void pauseSends() {
-            if (sendLatch.getCount() == 0) {
-                sendLatch = new CountDownLatch(1);
-            }
-        }
-
-        private void resumeSends() {
-            sendLatch.countDown();
-        }
 
         private ProtocolMessage.Outgoing waitForNextMessage() throws InterruptedException {
             return sentMessages.take();
@@ -454,11 +550,6 @@ class SessionHandlerTest {
 
         @Override
         public void send(ProtocolMessage.Outgoing message) {
-            try {
-                sendLatch.await();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
             sentMessages.add(message);
             sentMessageCount.increment();
         }
