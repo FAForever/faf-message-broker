@@ -7,12 +7,14 @@ import org.junit.jupiter.api.Test;
 import org.skyscreamer.jsonassert.JSONAssert;
 import org.skyscreamer.jsonassert.JSONCompareMode;
 
+import java.time.Duration;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/// Exercises the connection protocol (ping, session, authentication) through the WebSocket endpoint, and the
-/// player session updates the broker publishes to RabbitMQ as sessions come and go.
+/// Exercises the connection protocol (ping, session, authentication) through the WebSocket endpoint, the player
+/// session updates the broker publishes to RabbitMQ as sessions come and go, and passthrough messages reaching
+/// RabbitMQ.
 @QuarkusTest
 @WithTestResource(JwtKeyTestResource.class)
 class LobbyWebSocketIntegrationTest extends IntegrationTestBase {
@@ -143,6 +145,30 @@ class LobbyWebSocketIntegrationTest extends IntegrationTestBase {
                                     }""", client.receive(), JSONCompareMode.NON_EXTENSIBLE);
             client.awaitClosedByServer();
             awaitPlayerSessionUpdate(sessionId, "gone");
+        }
+    }
+
+    @Test
+    void validPassthroughMessageSentBeforeAuthenticationIsPublishedOnceAuthenticated() throws Exception {
+        String command = registerInboundSchema("game");
+
+        try (LobbyTestClient client = connect()) {
+            client.send("""
+                        {"command": "%s", "request_id": "passthrough-1", "value": "hello"}""".formatted(command));
+            rabbit.inboundMessages().assertNoMessage(Duration.ofMillis(500));
+
+            long sessionId = authenticate(client, 15);
+
+            Received published = rabbit.inboundMessages().nextWithRoutingKey("inbound.faf.game." + command);
+            JSONAssert.assertEquals("""
+                                    {
+                                      "session_id": %d,
+                                      "player_id": 15,
+                                      "message": {"command": "%s", "request_id": "passthrough-1", "value": "hello"}
+                                    }""".formatted(sessionId, command), published.body(),
+                                    JSONCompareMode.NON_EXTENSIBLE);
+            assertEquals("application/json", published.contentType());
+            assertEquals(2, published.deliveryMode(), "inbound messages must be persistent");
         }
     }
 }

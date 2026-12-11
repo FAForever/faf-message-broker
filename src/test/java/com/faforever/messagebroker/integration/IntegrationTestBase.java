@@ -1,6 +1,8 @@
 package com.faforever.messagebroker.integration;
 
+import com.faforever.messagebroker.domain.LobbyCommandSchema;
 import com.faforever.messagebroker.integration.RabbitMQTestClient.Received;
+import com.faforever.messagebroker.message.LobbyCommandSchemaRepository;
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.websockets.next.BasicWebSocketConnector;
 import io.smallrye.jwt.build.Jwt;
@@ -13,8 +15,11 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.net.URI;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /// Shared setup for the `@QuarkusTest` integration tests, which run the whole application in the test JVM with the
@@ -27,7 +32,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 abstract class IntegrationTestBase {
 
     static final String TAG = "integration";
-
 
     static final JsonMapper JSON = JsonMapper.builder().build();
     static final String CLIENT_IP = "10.20.30.40";
@@ -42,6 +46,42 @@ abstract class IntegrationTestBase {
 
     @Inject
     RabbitMQTestClient rabbit;
+
+    @Inject
+    LobbyCommandSchemaRepository lobbyCommandSchemaRepository;
+
+    /// Registers an inbound schema the way a backend service does and waits until the broker has stored it in the
+    /// database. The broker applies a schema right after storing it.
+    String registerInboundSchema(String route) {
+        String command = "test_" + UUID.randomUUID().toString().replace("-", "");
+        rabbit.publishToLobby("schema.update.test", """
+                {
+                  "command": "%s",
+                  "direction": "inbound",
+                  "route": "%s",
+                  "schema": {
+                    "$schema": "https://json-schema.org/draft/2020-12/schema",
+                    "type": "object",
+                    "properties": {
+                      "command": {"const": "%s"},
+                      "value": {"type": "string"}
+                    },
+                    "required": ["command", "value"]
+                  }
+                }""".formatted(command, route, command));
+        await().atMost(RabbitMQTestClient.TIMEOUT)
+               .until(() -> storedSchema(command, LobbyCommandSchema.Direction.INBOUND).isPresent());
+        return command;
+    }
+
+    Optional<LobbyCommandSchema> storedSchema(String command, LobbyCommandSchema.Direction direction) {
+        return lobbyCommandSchemaRepository.loadAll()
+                                           .stream()
+                                           .filter(schema -> schema.getId()
+                                                                   .equals(new LobbyCommandSchema.Id(command,
+                                                                                                     direction)))
+                                           .findFirst();
+    }
 
     @BeforeEach
     void clearReceivedMessages() {

@@ -1,22 +1,15 @@
 package com.faforever.messagebroker.integration;
 
 import com.faforever.messagebroker.domain.LobbyCommandSchema;
-import com.faforever.messagebroker.message.LobbyCommandSchemaRepository;
 import com.faforever.messagebroker.integration.RabbitMQTestClient.Received;
-import io.micrometer.core.instrument.Counter;
-import io.micrometer.core.instrument.MeterRegistry;
 import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusTest;
-import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 import org.skyscreamer.jsonassert.JSONAssert;
 import org.skyscreamer.jsonassert.JSONCompareMode;
 
 import java.time.Duration;
-import java.util.Optional;
-import java.util.UUID;
 
-import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -27,49 +20,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MessageRoutingIntegrationTest extends IntegrationTestBase {
 
     private static final Duration NO_MESSAGE_WAIT = Duration.ofMillis(500);
-
-    @Inject
-    MeterRegistry meterRegistry;
-
-    @Inject
-    LobbyCommandSchemaRepository lobbyCommandSchemaRepository;
-
-    /// Registers an inbound schema the way a backend service does and waits until the broker has applied it.
-    private String registerInboundSchema(String route) {
-        String command = "test_" + UUID.randomUUID().toString().replace("-", "");
-        double registrations = schemaRegistrations();
-        rabbit.publishToLobby("schema.update.test", """
-                {
-                  "command": "%s",
-                  "direction": "inbound",
-                  "route": "%s",
-                  "schema": {
-                    "$schema": "https://json-schema.org/draft/2020-12/schema",
-                    "type": "object",
-                    "properties": {
-                      "command": {"const": "%s"},
-                      "value": {"type": "string"}
-                    },
-                    "required": ["command", "value"]
-                  }
-                }""".formatted(command, route, command));
-        await().atMost(RabbitMQTestClient.TIMEOUT).until(() -> schemaRegistrations() > registrations);
-        return command;
-    }
-
-    /// The `faf.schema.registrations` counter is incremented once a registration has been stored and applied.
-    private double schemaRegistrations() {
-        return meterRegistry.find("faf.schema.registrations").counters().stream().mapToDouble(Counter::count).sum();
-    }
-
-    private Optional<LobbyCommandSchema> storedSchema(String command, LobbyCommandSchema.Direction direction) {
-        return lobbyCommandSchemaRepository.loadAll()
-                                           .stream()
-                                           .filter(schema -> schema.getId()
-                                                                   .equals(new LobbyCommandSchema.Id(command,
-                                                                                                     direction)))
-                                           .findFirst();
-    }
 
     @Test
     void connectionMessageSchemasAreStoredAtStartup() {
@@ -84,7 +34,7 @@ class MessageRoutingIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    void registeredSchemaIsStoredInDatabase() throws Exception {
+    void registeredSchemaIsStoredInDatabase() {
         String command = registerInboundSchema("test");
 
         LobbyCommandSchema stored = storedSchema(command, LobbyCommandSchema.Direction.INBOUND).orElseThrow();
