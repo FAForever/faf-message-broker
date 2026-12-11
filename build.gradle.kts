@@ -68,7 +68,6 @@ dependencies {
     testImplementation(libs.quarkus.junit.mockito)
     testImplementation(libs.hamcrest)
     testImplementation(libs.jsonassert)
-    testImplementation(libs.awaitility)
 }
 
 testlogger {

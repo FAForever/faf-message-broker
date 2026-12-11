@@ -37,7 +37,6 @@ quarkus-junit-mockito = { module = "io.quarkus:quarkus-junit-mockito" }
 flyway-database-postgresql = { module = "org.flywaydb:flyway-database-postgresql" }
 jakarta-data-api = { module = "jakarta.data:jakarta.data-api" }
 hamcrest = { module = "org.hamcrest:hamcrest" }
-awaitility = { module = "org.awaitility:awaitility" }
 mockito-core = { module = "org.mockito:mockito-core" }
 
 # Other

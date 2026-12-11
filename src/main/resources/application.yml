@@ -12,7 +12,7 @@ quarkus:
     username: ${DATABASE_USER:faf-message-broker}
     password: ${DATABASE_PASSWORD:banana}
     jdbc:
-      url: jdbc:postgresql://${DATABASE_HOST:localhost}:${DATABASE_PORT:5432}/${DATABASE_NAME:faf-messages}?ssl=false}
+      url: jdbc:postgresql://${DATABASE_HOST:localhost}:${DATABASE_PORT:5432}/${DATABASE_NAME:faf-messages}?ssl=false
   flyway:
     migrate-at-start: true
   http:

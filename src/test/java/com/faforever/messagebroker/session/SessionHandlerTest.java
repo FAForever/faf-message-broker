@@ -1,4 +1,4 @@
-package com.faforever.messagebroker.endpoint.session;
+package com.faforever.messagebroker.session;
 
 import com.faforever.messagebroker.config.FAFProperties;
 import com.faforever.messagebroker.message.MessageBroker;
@@ -8,11 +8,8 @@ import com.faforever.messagebroker.message.client.ProtocolMessage;
 import com.faforever.messagebroker.message.service.InboundPassthroughMessage;
 import com.faforever.messagebroker.policy.PolicyClient;
 import com.faforever.messagebroker.policy.PolicyContents;
-import com.faforever.messagebroker.session.LobbyConnection;
 import com.faforever.messagebroker.session.SessionExecutorProducer.Inbound;
 import com.faforever.messagebroker.session.SessionExecutorProducer.Outbound;
-import com.faforever.messagebroker.session.SessionHandler;
-import com.faforever.messagebroker.session.UserAgent;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.quarkus.test.InjectMock;
 import io.quarkus.test.component.QuarkusComponentTest;
