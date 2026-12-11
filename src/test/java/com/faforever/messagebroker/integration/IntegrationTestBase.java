@@ -33,7 +33,6 @@ abstract class IntegrationTestBase {
 
     static final String TAG = "integration";
 
-    static final JsonMapper JSON = JsonMapper.builder().build();
     static final String CLIENT_IP = "10.20.30.40";
 
     @TestHTTPResource("/")
@@ -49,6 +48,8 @@ abstract class IntegrationTestBase {
 
     @Inject
     LobbyCommandSchemaRepository lobbyCommandSchemaRepository;
+
+    @Inject JsonMapper jsonMapper;
 
     /// Registers an inbound schema the way a backend service does and waits until the broker has stored it in the
     /// database. The broker applies a schema right after storing it.
@@ -102,7 +103,7 @@ abstract class IntegrationTestBase {
     long authenticate(LobbyTestClient client, int playerId) throws Exception {
         client.send("""
                     {"command": "ask_session", "request_id": "session-request", "user_agent": "integration-test", "version": "1.0"}""");
-        JsonNode sessionResponse = JSON.readTree(client.receive());
+        JsonNode sessionResponse = jsonMapper.readTree(client.receive());
         assertEquals("session", sessionResponse.get("command").stringValue());
         long sessionId = sessionResponse.get("session").longValue();
 
@@ -122,7 +123,7 @@ abstract class IntegrationTestBase {
         });
     }
 
-    static JsonNode json(Received received) {
-        return JSON.readTree(received.body());
+    JsonNode json(Received received) {
+        return jsonMapper.readTree(received.body());
     }
 }

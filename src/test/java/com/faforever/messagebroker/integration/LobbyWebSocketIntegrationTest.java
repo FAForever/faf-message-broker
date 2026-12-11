@@ -38,7 +38,7 @@ class LobbyWebSocketIntegrationTest extends IntegrationTestBase {
                         {"command": "ask_session", "request_id": "session-1", "user_agent": "faf-client", "version": "2.0"}""");
 
             String response = client.receive();
-            long sessionId = JSON.readTree(response).get("session").longValue();
+            long sessionId = jsonMapper.readTree(response).get("session").longValue();
             JSONAssert.assertEquals("""
                                     {"command": "session", "request_id": "session-1", "session": %d}""".formatted(
                     sessionId), response, JSONCompareMode.NON_EXTENSIBLE);
@@ -71,7 +71,7 @@ class LobbyWebSocketIntegrationTest extends IntegrationTestBase {
         try (LobbyTestClient client = connect()) {
             client.send("""
                         {"command": "ask_session", "request_id": "session-1"}""");
-            long sessionId = JSON.readTree(client.receive()).get("session").longValue();
+            long sessionId = jsonMapper.readTree(client.receive()).get("session").longValue();
 
             client.send("""
                         {"command": "auth", "request_id": "auth-1", "token": "%s", "unique_id": "uid"}""".formatted(
