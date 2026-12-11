@@ -38,6 +38,7 @@ flyway-database-postgresql = { module = "org.flywaydb:flyway-database-postgresql
 jakarta-data-api = { module = "jakarta.data:jakarta.data-api" }
 hamcrest = { module = "org.hamcrest:hamcrest" }
 mockito-core = { module = "org.mockito:mockito-core" }
+awaitility = { module = "org.awaitility:awaitility" }
 
 # Other
 json-schema-validator = { module = "com.networknt:json-schema-validator", version = "3.0.9" }

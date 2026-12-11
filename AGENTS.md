@@ -16,12 +16,17 @@ Use the Gradle wrapper (`./gradlew` on POSIX, `.\gradlew.bat` on Windows).
 | Task                          | Command                                                             |
 |:------------------------------|:--------------------------------------------------------------------|
 | Compile (runs Error Prone and NullAway) | `./gradlew compileJava compileTestJava`                   |
-| Run all tests                 | `./gradlew test`                                                    |
+| Run all tests (needs Docker)  | `./gradlew test`                                                    |
+| Run tests without Docker      | `./gradlew test -PskipIntegrationTests` (leaves out the `integration`-tagged `@QuarkusTest`s) |
 | Run one test class            | `./gradlew test --tests 'com.faforever.messagebroker.message.MessageBrokerTest'` |
-| Full build (what CI runs)     | `./gradlew build`                                                   |
-| Dev mode                      | `./gradlew quarkusDev` (needs Postgres, RabbitMQ and Hydra, usually from the FAForever gitops-stack Tilt setup) |
+| Full build (what CI runs, needs Docker) | `./gradlew build`                                         |
+| Dev mode                      | `./gradlew quarkusDev` (profiles `dev,tiltservices`: needs Postgres, RabbitMQ and Hydra from the FAForever gitops-stack Tilt setup) |
+| Dev mode with Dev Services    | `./gradlew quarkusDev -Dquarkus.profile=dev,devservices` (needs Docker; logging in still needs Hydra) |
 
-Tests are component tests that need no external services, so `./gradlew test` is the standard way to check a change.
+All tests are in `src/test`: `@QuarkusComponentTest`s that need no external services, and `@QuarkusTest` integration
+tests (package `integration`, classes ending in `IntegrationTest`) that run the whole application against PostgreSQL and
+RabbitMQ started by Quarkus Dev Services. `./gradlew test` and `./gradlew build` therefore need Docker, unless you pass
+`-PskipIntegrationTests`, which excludes the JUnit tag `integration` set on `IntegrationTestBase`.
 CI (`.github/workflows/build.yaml`) runs `./gradlew build` on JDK 25 (Temurin) for every push, PR and merge-queue run.
 
 ## Layout
@@ -70,8 +75,19 @@ not `session`, so they import the classes under test.
 
 ## Testing conventions
 
-- Use `@QuarkusComponentTest` with `@InjectMock` for collaborators and `@TestConfigProperty` for config. Don't use
-  `@QuarkusTest`, because it would need the real infrastructure.
+- For a single bean, use `@QuarkusComponentTest` with `@InjectMock` for collaborators and `@TestConfigProperty` for
+  config.
+- For behaviour across the endpoint, RabbitMQ and the database, write a `@QuarkusTest` in the `integration` package.
+  These run with the `test,devservices` profiles (`quarkus.test.profile`), so Dev Services start PostgreSQL and RabbitMQ.
+  Annotate each class with `@WithTestResource(JwtKeyTestResource.class)` and extend `IntegrationTestBase`, so Quarkus
+  starts once for all of them. Drive the app from the outside with `LobbyTestClient` (Quarkus `BasicWebSocketConnector`),
+  opened with `connect()` in a try-with-resources block, and the injected `RabbitMQTestClient` acting as a backend
+  service. That bean has its own SmallRye channels (`@Incoming` methods and `Emitter`s), configured in the `%test`
+  profile of `application.yml`; to observe a new routing key, add a channel there. It clears what it received before
+  each test. Inject beans (`MeterRegistry`, repositories) to check internal state or wait for it. Wait
+  for asynchronous effects (RabbitMQ deliveries, metrics) with a timeout instead of sleeping.
+- Database and RabbitMQ connection settings live under `%prod,tiltservices` in `application.yml`. Don't move them to the
+  base config or `%dev`: Dev Services only start when they are unset.
 - Use JUnit 5, Mockito, Hamcrest and JSONAssert. The Mockito inline agent is attached by `build.gradle.kts`.
 - Concurrency code (session executors and queues) must be tested deterministically: control execution with latches,
   semaphores or substituted executors.
@@ -79,9 +95,10 @@ not `session`, so they import the classes under test.
 
 ## Things to keep in sync
 
-- **RabbitMQ channels:** `application.yml` is the source of truth for exchanges, queues and routing keys. The README's
-  channel table can lag behind it, so check the YAML before relying on the README, and update the README when you
-  change channels.
+- **RabbitMQ channels:** `application.yml` is the source of truth for exchanges, queues and routing keys. Routing keys
+  and binding patterns are defined once under `reference.faf.routing-key` and referenced by both the application's
+  channels and the test channels in `%test`, so change them there. Keep the README's channel table, exchange
+  description and configuration table in sync with it in the same change.
 - **Protocol or behaviour changes:** update the relevant README section (handshake, `failed_message`, queuing, session
   tracking) in the same change.
 - **Database:** never edit an existing Flyway migration. Add a new `V<n+1>__*.sql` file.
