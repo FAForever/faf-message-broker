@@ -12,11 +12,9 @@ import com.faforever.messagebroker.message.service.OutboundTarget;
 import io.quarkus.jackson.runtime.JsonMapperProducer;
 import io.quarkus.test.component.QuarkusComponentTest;
 import jakarta.inject.Inject;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.skyscreamer.jsonassert.JSONAssert;
 import org.skyscreamer.jsonassert.JSONCompareMode;
-import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -387,12 +385,14 @@ public class MessageSerializationTest {
     @Test
     void testLoginFailureResponseSerialization() throws Exception {
         ConnectionMessage.LoginFailureResponse failureResponse = new ConnectionMessage.LoginFailureResponse("12345",
+                                                                                                            "invalid_token",
                                                                                                             "Invalid credentials");
 
         JSONAssert.assertEquals("""
                                 {
                                     "command": "authentication_failed",
                                     "request_id": "12345",
+                                    "reason_key": "invalid_token",
                                     "text": "Invalid credentials"
                                 }
                                 """, jsonMapper.writeValueAsString((ProtocolMessage.Outgoing) failureResponse),
@@ -402,12 +402,14 @@ public class MessageSerializationTest {
     @Test
     void testLoginFailureResponseWithoutRequestIdSerialization() throws Exception {
         ConnectionMessage.LoginFailureResponse failureResponse = new ConnectionMessage.LoginFailureResponse(null,
+                                                                                                            "invalid_token",
                                                                                                             "Invalid credentials");
 
         JSONAssert.assertEquals("""
                                 {
                                     "command": "authentication_failed",
                                     "request_id": "%s",
+                                    "reason_key": "invalid_token",
                                     "text": "Invalid credentials"
                                 }
                                 """.formatted(failureResponse.requestId()),
@@ -421,11 +423,13 @@ public class MessageSerializationTest {
                                                                 {
                                                                     "command": "authentication_failed",
                                                                     "request_id": "12345",
+                                                                    "reason_key": "invalid_token",
                                                                     "text": "Invalid credentials"
                                                                 }
                                                                 """, ProtocolMessage.Outgoing.class);
 
-        assertEquals(new ConnectionMessage.LoginFailureResponse("12345", "Invalid credentials"), message);
+        assertEquals(new ConnectionMessage.LoginFailureResponse("12345", "invalid_token", "Invalid credentials"),
+                     message);
     }
 
     @Test
@@ -564,9 +568,7 @@ public class MessageSerializationTest {
 
     @Test
     void testGpgPassthroughSerialization() throws Exception {
-        ObjectNode node = jsonMapper.createObjectNode()
-                                    .put("command", "test_gpg")
-                                    .put("target", "game");
+        ObjectNode node = jsonMapper.createObjectNode().put("command", "test_gpg").put("target", "game");
         node.putArray("args").add("arg1").add(42);
         PassthroughMessage.GPG gpgMessage = new PassthroughMessage.GPG("test_gpg", node);
 
@@ -620,13 +622,8 @@ public class MessageSerializationTest {
 
     @Test
     void testInboundPassthroughSerialization() throws Exception {
-        InboundPassthroughMessage inboundPassthroughMessage = new InboundPassthroughMessage(2, 1,
-                                                                                            PassthroughMessage.of(
-                                                                                                    jsonMapper.createObjectNode()
-                                                                                                              .put("command",
-                                                                                                                   "test")
-                                                                                                              .put("request_id",
-                                                                                                                   "12345")));
+        InboundPassthroughMessage inboundPassthroughMessage = new InboundPassthroughMessage(2, 1, PassthroughMessage.of(
+                jsonMapper.createObjectNode().put("command", "test").put("request_id", "12345")));
 
         JSONAssert.assertEquals("""
                                 {
@@ -643,11 +640,8 @@ public class MessageSerializationTest {
 
     @Test
     void testInboundPassthroughWithoutRequestIdSerialization() throws Exception {
-        InboundPassthroughMessage inboundPassthroughMessage = new InboundPassthroughMessage(2, 1,
-                                                                                            PassthroughMessage.of(
-                                                                                                    jsonMapper.createObjectNode()
-                                                                                                              .put("command",
-                                                                                                                   "test")));
+        InboundPassthroughMessage inboundPassthroughMessage = new InboundPassthroughMessage(2, 1, PassthroughMessage.of(
+                jsonMapper.createObjectNode().put("command", "test")));
 
         JSONAssert.assertEquals("""
                                 {
@@ -673,14 +667,12 @@ public class MessageSerializationTest {
                                     "request_id": "12345",
                                     "command": "test"
                                 }
-                                """, jsonMapper.writeValueAsString(message),
-                                JSONCompareMode.NON_EXTENSIBLE);
+                                """, jsonMapper.writeValueAsString(message), JSONCompareMode.NON_EXTENSIBLE);
     }
 
     @Test
     void testPassthroughWithoutRequestIdSerialization() throws Exception {
-        PassthroughMessage message = PassthroughMessage.of(
-                jsonMapper.createObjectNode().put("command", "test"));
+        PassthroughMessage message = PassthroughMessage.of(jsonMapper.createObjectNode().put("command", "test"));
 
         JSONAssert.assertEquals("""
                                 {
@@ -706,8 +698,7 @@ public class MessageSerializationTest {
                                     },
                                     "route": "route"
                                 }
-                                """, jsonMapper.writeValueAsString(message),
-                                JSONCompareMode.NON_EXTENSIBLE);
+                                """, jsonMapper.writeValueAsString(message), JSONCompareMode.NON_EXTENSIBLE);
     }
 
     @Test

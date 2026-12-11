@@ -213,7 +213,7 @@ class SessionHandlerTest {
         ConnectionMessage.AuthenticateRequest message = new ConnectionMessage.AuthenticateRequest("", "", "");
         sessionHandler.accept(message);
         sessionHandler.accept(message);
-        assertEquals(new ConnectionMessage.LoginFailureResponse("", "Connection previously authenticated"),
+        assertEquals(new ConnectionMessage.LoginFailureResponse("", "prev_auth", "Connection previously authenticated"),
                      connection.waitForNextMessage());
         connection.waitUntilClosed();
     }
@@ -224,7 +224,7 @@ class SessionHandlerTest {
 
         ConnectionMessage.AuthenticateRequest message = new ConnectionMessage.AuthenticateRequest("", "", "");
         sessionHandler.accept(message);
-        assertEquals(new ConnectionMessage.LoginFailureResponse("", "Invalid access token provided"),
+        assertEquals(new ConnectionMessage.LoginFailureResponse("", "invalid_token", "Invalid access token provided"),
                      connection.waitForNextMessage());
         connection.waitUntilClosed();
     }
@@ -238,7 +238,7 @@ class SessionHandlerTest {
 
         ConnectionMessage.AuthenticateRequest message = new ConnectionMessage.AuthenticateRequest("", "", "");
         sessionHandler.accept(message);
-        assertEquals(new ConnectionMessage.LoginFailureResponse("",
+        assertEquals(new ConnectionMessage.LoginFailureResponse("", "invalid_scope",
                                                                 "Token does not have permission to login to the lobby server"),
                      connection.waitForNextMessage());
         connection.waitUntilClosed();

@@ -35,6 +35,7 @@ import java.util.SplittableRandom;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -54,8 +55,8 @@ public class SessionHandler {
     private final ThreadPoolExecutor outgoingExecutor;
     private final ThreadPoolExecutor incomingExecutor;
     private final Lock authenticationLock = new ReentrantLock(true);
-    private final Lock connectionLock = new ReentrantLock();
     private final CountDownLatch authenticatedLatch = new CountDownLatch(1);
+    private final AtomicBoolean closed = new AtomicBoolean();
 
     private final Timer outboundSendTimer;
     private final Timer inboundSendTimer;
@@ -64,26 +65,15 @@ public class SessionHandler {
     private UserAgent userAgent = NO_USERAGENT;
     private final long sessionId = new SplittableRandom().nextLong(Long.MAX_VALUE);
 
-    private boolean registered;
     private @Nullable LobbyConnection connection;
     private @Nullable Integer playerId;
-    private @Nullable String remoteIp;
     private LongTaskTimer.@Nullable Sample connectionSample;
 
     public SessionHandler(MessageBroker messageBroker, FAFProperties fafProperties,
                           @RestClient PolicyClient policyClient, JWTParser jwtParser, MeterRegistry meterRegistry,
-                          @SuppressWarnings("CdiInjectionPointsInspection") @Inbound
-                          ThreadPoolExecutor incomingExecutor,
-                          @SuppressWarnings("CdiInjectionPointsInspection") @Outbound
-                          ThreadPoolExecutor outgoingExecutor) {
-        this.outboundSendTimer = Timer.builder("faf.send")
-                                      .tag("direction", "outbound")
-                                      .publishPercentileHistogram()
-                                      .register(meterRegistry);
-        this.inboundSendTimer = Timer.builder("faf.send")
-                                     .tag("direction", "inbound")
-                                     .publishPercentileHistogram()
-                                     .register(meterRegistry);
+                          @Inbound ThreadPoolExecutor incomingExecutor, @Outbound ThreadPoolExecutor outgoingExecutor) {
+        this.outboundSendTimer = sendTimer(meterRegistry, "outbound");
+        this.inboundSendTimer = sendTimer(meterRegistry, "inbound");
         this.connectionTimer = LongTaskTimer.builder("faf.connections")
                                             .minimumExpectedValue(Duration.ofMillis(100))
                                             .maximumExpectedValue(Duration.ofHours(1))
@@ -97,17 +87,20 @@ public class SessionHandler {
         this.outgoingExecutor = outgoingExecutor;
     }
 
-    private void execute(Direction direction, Runnable task) {
-        ThreadPoolExecutor executor = switch (direction) {
-            case INBOUND -> incomingExecutor;
-            case OUTBOUND -> outgoingExecutor;
-        };
+    private static Timer sendTimer(MeterRegistry meterRegistry, String direction) {
+        return Timer.builder("faf.send")
+                    .tag("direction", direction)
+                    .publishPercentileHistogram()
+                    .register(meterRegistry);
+    }
+
+    private void execute(ThreadPoolExecutor executor, Runnable task) {
         executor.execute(() -> {
             populateMdc();
             try {
                 task.run();
             } catch (RuntimeException e) {
-                LOG.warn("Unable to send {} message", direction, e);
+                LOG.warn("Unable to process message", e);
             } finally {
                 clearMdc();
             }
@@ -132,11 +125,10 @@ public class SessionHandler {
         if (this.connection != null) {
             throw new IllegalStateException("Attempting to start a connection that has already been started");
         }
-        if (outgoingExecutor.isShutdown()) {
+        if (closed.get()) {
             throw new IllegalStateException("Attempting to set connection when closed");
         }
         this.connection = connection;
-        remoteIp = connection.remoteIp();
         connectionSample = connectionTimer.start();
         LOG.info("Connection established");
     }
@@ -155,15 +147,20 @@ public class SessionHandler {
         close();
     }
 
+    /// Closes the session. Only the first call has an effect, later calls return immediately.
     @MDCPopulated
     public void close() {
+        if (!closed.compareAndSet(false, true)) {
+            return;
+        }
+
         LOG.debug("Closing session");
 
         authenticationLock.lock();
         try {
-            if (playerId != null && registered) {
+            Integer playerId = this.playerId;
+            if (playerId != null) {
                 messageBroker.unregisterSession(playerId, this);
-                registered = false;
             }
             incomingExecutor.shutdown();
             outgoingExecutor.shutdown();
@@ -184,27 +181,20 @@ public class SessionHandler {
             outgoingExecutor.shutdownNow();
         }
 
-        connectionLock.lock();
-        try {
-            LobbyConnection connection = this.connection;
-            if (connection != null) {
-                connection.close();
-                this.connection = null;
-            }
-            LongTaskTimer.Sample connectionSample = this.connectionSample;
-            if (connectionSample != null) {
-                connectionSample.stop();
-                this.connectionSample = null;
-            }
-        } finally {
-            connectionLock.unlock();
+        LobbyConnection connection = this.connection;
+        if (connection != null) {
+            connection.close();
+        }
+        LongTaskTimer.Sample connectionSample = this.connectionSample;
+        if (connectionSample != null) {
+            connectionSample.stop();
         }
         LOG.info("Session closed");
     }
 
     @MDCPopulated
     public void send(ProtocolMessage.Outgoing message) {
-        execute(Direction.OUTBOUND, () -> {
+        execute(outgoingExecutor, () -> {
             LobbyConnection connection = this.connection;
             if (connection == null) {
                 throw new IllegalStateException("No connection set for session");
@@ -233,7 +223,7 @@ public class SessionHandler {
                                  resolver = ProtocolMessageCommandResolver.class) ProtocolMessage.Incoming message) {
         switch (message) {
             case ConnectionMessage.Incoming connectionMessage -> handleConnectionMessage(connectionMessage);
-            case PassthroughMessage passthrough -> execute(Direction.INBOUND, () -> {
+            case PassthroughMessage passthrough -> execute(incomingExecutor, () -> {
                 try {
                     authenticatedLatch.await();
                 } catch (InterruptedException e) {
@@ -252,7 +242,7 @@ public class SessionHandler {
     }
 
     private void handleConnectionMessage(ConnectionMessage.Incoming message) {
-        if (incomingExecutor.isShutdown()) {
+        if (closed.get()) {
             LOG.warn("Incoming message received on connection that was closed");
             return;
         }
@@ -263,57 +253,59 @@ public class SessionHandler {
                 setUserAgent(new UserAgent(agent, version));
                 send(new ConnectionMessage.SessionResponse(requestId, sessionId));
             }
-            case ConnectionMessage.AuthenticateRequest(String requestId, String token, String uniqueId) -> {
-                JsonWebToken jwt;
-                try {
-                    jwt = jwtParser.parse(token);
-                } catch (ParseException e) {
-                    LOG.warn("Unable to parse jwt", e);
-                    send(new ConnectionMessage.LoginFailureResponse(requestId, "Invalid access token provided"));
-                    closeLater();
-                    return;
-                }
+            case ConnectionMessage.AuthenticateRequest(String requestId, String token, String uniqueId) ->
+                    authenticate(requestId, token, uniqueId);
+        }
+    }
 
-                if (!jwt.claim("scp").map(Object::toString).map(scopes -> scopes.contains("lobby")).orElse(false)) {
-                    LOG.warn("Token without lobby scope received");
-                    send(new ConnectionMessage.LoginFailureResponse(requestId,
-                                                                    "Token does not have permission to login to the lobby server"));
-                    closeLater();
-                    return;
-                }
+    private void authenticate(String requestId, String token, String uniqueId) {
+        JsonWebToken jwt;
+        try {
+            jwt = jwtParser.parse(token);
+        } catch (ParseException e) {
+            LOG.warn("Unable to parse jwt", e);
+            rejectLogin(requestId, "invalid_token", "Invalid access token provided");
+            return;
+        }
 
-                int playerId = Integer.parseInt(jwt.getSubject());
-                if (usePolicyServer) {
-                    try {
-                        policyClient.sendVerificationDetails(new PolicyContents(sessionId, playerId, uniqueId));
-                    } catch (RuntimeException e) {
-                        LOG.warn("Unable to send policy server verification details", e);
-                    }
-                }
+        if (jwt.claim("scp").map(Object::toString).filter(scopes -> scopes.contains("lobby")).isEmpty()) {
+            LOG.warn("Token without lobby scope received");
+            rejectLogin(requestId, "invalid_scope", "Token does not have permission to login to the lobby server");
+            return;
+        }
 
-                authenticationLock.lock();
-                try {
-                    if (outgoingExecutor.isShutdown()) {
-                        return;
-                    }
-
-                    if (this.playerId != null) {
-                        LOG.warn("Player already set for session");
-                        send(new ConnectionMessage.LoginFailureResponse(requestId,
-                                                                        "Connection previously authenticated"));
-                        closeLater();
-                        return;
-                    }
-
-                    messageBroker.registerSession(playerId, this);
-                    this.playerId = playerId;
-                    registered = true;
-                    authenticatedLatch.countDown();
-                } finally {
-                    authenticationLock.unlock();
-                }
+        int playerId = Integer.parseInt(jwt.getSubject());
+        if (usePolicyServer) {
+            try {
+                policyClient.sendVerificationDetails(new PolicyContents(sessionId, playerId, uniqueId));
+            } catch (RuntimeException e) {
+                LOG.warn("Unable to send policy server verification details", e);
             }
         }
+
+        authenticationLock.lock();
+        try {
+            if (closed.get()) {
+                return;
+            }
+
+            if (this.playerId != null) {
+                LOG.warn("Player already set for session");
+                rejectLogin(requestId, "prev_auth", "Connection previously authenticated");
+                return;
+            }
+
+            messageBroker.registerSession(playerId, this);
+            this.playerId = playerId;
+            authenticatedLatch.countDown();
+        } finally {
+            authenticationLock.unlock();
+        }
+    }
+
+    private void rejectLogin(String requestId, String reasonKey, String reasonText) {
+        send(new ConnectionMessage.LoginFailureResponse(requestId, reasonKey, reasonText));
+        closeLater();
     }
 
     public UserAgent userAgent() {
@@ -329,7 +321,8 @@ public class SessionHandler {
     }
 
     public @Nullable String remoteIp() {
-        return remoteIp;
+        LobbyConnection connection = this.connection;
+        return connection != null ? connection.remoteIp() : null;
     }
 
     public int numOutboundQueuedMessages() {
@@ -338,9 +331,5 @@ public class SessionHandler {
 
     public int numInboundQueuedMessages() {
         return incomingExecutor.getQueue().size();
-    }
-
-    private enum Direction {
-        INBOUND, OUTBOUND
     }
 }

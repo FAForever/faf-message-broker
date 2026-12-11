@@ -93,12 +93,14 @@ sealed public interface ConnectionMessage {
 
     record LoginFailureResponse(
             String requestId,
-            @Nullable String text
+            String reasonKey,
+            String text
     ) implements Outgoing {
         public static final String COMMAND = "authentication_failed";
 
-        public LoginFailureResponse(@Nullable String requestId, @Nullable String text) {
+        public LoginFailureResponse(@Nullable String requestId, String reasonKey, String text) {
             this.requestId = requestId == null ? UUID.randomUUID().toString() : requestId;
+            this.reasonKey = reasonKey;
             this.text = text;
         }
 
