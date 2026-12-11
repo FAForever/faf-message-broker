@@ -122,13 +122,15 @@ microservices:
        `playerId`. If the policy server is enabled, the session ID, player ID and unique ID are posted to its `/verify`
        endpoint (failures are logged and do not block login). On failure, or if the session is already authenticated,
        the broker sends `authentication_failed` (`ConnectionMessage.LoginFailureResponse`) and closes the connection.
-    3. `ping` / `pong`: The broker sends a `ping` to every authenticated session every `faf.ping-interval` (default
-       `1m`) and answers client `ping` messages with a `pong` carrying the same `request_id`.
+    3. `ping` / `pong`: The broker sends a `ping` to every authenticated session every `reference.faf.ping-interval`
+       (default `1m`) and answers client `ping` messages with a `pong` carrying the same `request_id`.
     4. **Passthrough Messages**: Any other command is treated as a passthrough message: `GPG` if it has
        `target: game`, otherwise `Lobby` (a `request_id` is generated if absent). Passthrough messages received before
        authentication are queued and only dispatched once authentication succeeds. Lobby messages are validated against
-       their registered schema and published with routing key `lobby.<route>.<command>`; GPG messages are validated
-       against the built-in game passthrough schema and published with routing key `gpg.<command>`.
+       their registered schema and published with routing key `inbound.faf.<route>.<command>`, where `<route>` comes
+       from the schema registration (or `faf.unknown-message-route` for unknown commands when
+       `faf.publish-unknown-messages` is enabled); GPG messages are validated against the built-in game passthrough
+       schema and published with routing key `inbound.gpg.<command>`.
     5. **Validation Error Reporting (`failed_message`)**: If an inbound message fails schema validation or specifies an
        unknown command (and `faf.publish-unknown-messages` is disabled), the broker rejects the message and sends a
        `failed_message` (`FailedMessage`) directly back to the client session over WebSocket:
@@ -156,26 +158,36 @@ microservices:
 
 ### RabbitMQ Channels
 
-| Channel                     | Direction                         | VHost       | Target Exchange / Queue                                                                                              | Description                                                                                                                                          |
-|:----------------------------|:----------------------------------|:------------|:---------------------------------------------------------------------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------|
-| `lobby-inbound`             | Outgoing (Broker &rarr; RabbitMQ) | `/faf-core` | Exchange: `lobby-message-inbound`                                                                                    | Transmits validated inbound client messages with routing keys matching `lobby.<route>.<command>` or `gpg.<command>`.                                 |
-| `lobby-outbound`            | Incoming (RabbitMQ &rarr; Broker) | `/faf-core` | Exchange: `lobby-message-outbound`<br>Queue: `broker.message.outbound.${faf.instance-id}`                            | Receives outbound messages targeted to a session (`Session`), player (`Player`), or broadcast (`All`).                                               |
-| `lobby-schema-request`      | Outgoing (Broker &rarr; RabbitMQ) | `/faf-core` | Exchange: `lobby-schema-request`                                                                                     | Dispatches a schema request on broker startup with `reply_to` pointing to the instance's schema registration queue (`broker.schema.registration.${faf.instance-id}`). |
-| `lobby-schema-registration` | Incoming (RabbitMQ &rarr; Broker) | `/faf-core` | Exchange: `lobby-schema-register`<br>Queue: `broker.schema.registration.${faf.instance-id}`                          | Receives runtime schema registrations to dynamically update validation rules and persist them to PostgreSQL.                                         |
-| `player-active-request`     | Incoming (RabbitMQ &rarr; Broker) | `/faf-core` | Exchange: `lobby-session-request`<br>Queue: `broker.session.request.${faf.instance-id}`                             | Receives queries for all currently active player sessions. The broker responds by publishing current player connection states to the request's `reply_to` queue. |
-| `player-connection`         | Outgoing (Broker &rarr; RabbitMQ) | `/faf-core` | Exchange: `lobby-session-state`                                                                                      | Broadcasts player session lifecycle states (`new`, `existing` keepalives / query responses, and `gone`) with TTL expiry to backend services.         |
+The broker uses two durable topic exchanges: the **lobby exchange** (`reference.faf.lobby-exchange`, env
+`LOBBY_EXCHANGE_NAME`, default `faf-lobby`) and the **client exchange** (`reference.faf.client-exchange`, env
+`CLIENT_EXCHANGE_NAME`, default `client-message`). All channels use the virtual host from `RABBITMQ_VHOST` (default
+`/faf-core`; `/` with Dev Services). Each incoming channel consumes from its own queue named after the instance
+(`reference.faf.instance-id`, env `HOSTNAME`), which is non-durable, exclusive and auto-deleted. Outgoing messages are
+persistent (delivery mode 2) JSON (`application/json`).
+
+| Channel                     | Direction                         | Exchange | Routing key / binding                                                      | Queue                                      | Description                                                                                                                                                                                              |
+|:----------------------------|:----------------------------------|:---------|:---------------------------------------------------------------------------|:-------------------------------------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `lobby-inbound`             | Outgoing (Broker &rarr; RabbitMQ) | Client   | `inbound.faf.<route>.<command>`, `inbound.gpg.<command>` (set per message) | &mdash;                                    | Publishes validated client messages for the services as `{session_id, player_id, message}`.                                                                                                             |
+| `lobby-outbound`            | Incoming (RabbitMQ &rarr; Broker) | Client   | `outbound.#`                                                               | `broker.message.outbound.<instance-id>`    | Receives messages for clients as `{target, message}`, where `target` is a session (`{"@type": "session", "session_id"}`), a player (`{"@type": "player", "player_id"}`) or everyone (`{"@type": "all"}`). |
+| `lobby-schema-request`      | Outgoing (Broker &rarr; RabbitMQ) | Lobby    | `schema.request`                                                           | &mdash;                                    | Sent once at startup, with `reply_to` set to the schema registration queue, asking the services to send their schemas.                                                                                   |
+| `lobby-schema-registration` | Incoming (RabbitMQ &rarr; Broker) | Lobby    | `schema.update.#`                                                          | `broker.schema.registration.<instance-id>` | Receives schemas (`{command, direction, schema, route}`), stores them in PostgreSQL and uses them to validate messages.                                                                                  |
+| `player-active-request`     | Incoming (RabbitMQ &rarr; Broker) | Lobby    | `player.session.request`                                                   | `broker.session.request.<instance-id>`     | Receives requests for the state of all sessions and answers on the `reply_to` queue of the request.                                                                                                      |
+| `player-connection`         | Outgoing (Broker &rarr; RabbitMQ) | Lobby    | `player.session.update`                                                    | &mdash;                                    | Publishes session states (`new`, `existing`, `gone`) as `{player_id, session_id, ip_address, state}`.                                                                                                    |
+
+Routing keys and binding patterns are defined once under `reference.faf.routing-key` in `application.yml`. The
+`inbound.faf.` and `inbound.gpg.` prefixes of `lobby-inbound` are built in `MessageBroker`.
 
 #### Player Session Tracking & Active Player Requests
 
 - **Connection Lifecycle Events**:
-    - **`new`**: Emitted via `player-connection` (to exchange `lobby-session-state`) when a player authenticates and
-      establishes a new session. Includes a TTL in `seconds_to_expiry` (`faf.player-session-status-refresh-period * 5`).
+    - **`new`**: Published via `player-connection` (lobby exchange, routing key `player.session.update`) when a player
+      authenticates and establishes a new session. Includes a TTL in `seconds_to_expiry` (`faf.player-session-status-refresh-period * 5`).
     - **`gone`**: Emitted via `player-connection` when a session disconnects or is unregistered.
     - **`existing`**: Periodically broadcast via `player-connection` as a keepalive heartbeat for all active sessions on
       a scheduled interval (`faf.player-session-status-refresh-period`, default `1m`).
 - **Active Player Query (RPC)**:
-    - Backend services can request an immediate snapshot of active players by publishing a message to exchange
-      `lobby-session-request` (`player-active-request`) with a RabbitMQ `replyTo` queue header.
+    - Backend services can request an immediate snapshot of active players by publishing a message to the lobby
+      exchange with routing key `player.session.request` (`player-active-request`) and a RabbitMQ `reply_to` queue.
     - The broker handles the request by iterating over all active player sessions and publishing `existing` state
       messages via `player-connection`, overriding the exchange with the default exchange (`""`) and using the
       requester's `replyTo` queue as the routing key.
@@ -203,13 +215,15 @@ The application is configured via `src/main/resources/application.yml` and suppo
 | `HYDRA_JWKS_URL`           | Ory Hydra JWKS public key endpoint                                                                                 | `http://localhost:4444/.well-known/jwks.json` |
 | `USE_POLICY_SERVER`        | Enable or disable verification with policy server                                                                  | `false`                                       |
 | `POLICY_SERVER_URL`        | Base URL of the policy verification service                                                                        | `http://localhost:8097`                       |
-| `HOSTNAME`                 | Instance identifier (`faf.instance-id`) used for unique RabbitMQ queue names                                       | `local`                                       |
-| `PING_INTERVAL`            | Interval at which the broker pings all registered sessions (`faf.ping-interval`)                                   | `1m`                                          |
+| `LOBBY_EXCHANGE_NAME`      | Lobby exchange for schemas and session states (`reference.faf.lobby-exchange`)                                     | `faf-lobby`                                   |
+| `CLIENT_EXCHANGE_NAME`     | Client exchange for client messages to and from the services (`reference.faf.client-exchange`)                     | `client-message`                              |
+| `HOSTNAME`                 | Instance identifier (`reference.faf.instance-id`) used for unique RabbitMQ queue names                             | `local`                                       |
+| `PING_INTERVAL`            | Interval at which the broker pings all registered sessions (`reference.faf.ping-interval`)                         | `1m`                                          |
 | `STATUS_REFRESH_PERIOD`    | Periodic refresh interval for active player session status broadcasts (`faf.player-session-status-refresh-period`) | `1m`                                          |
 | `REAL_IP_HEADER`           | HTTP header used to extract real client IP from WebSocket connection (`faf.real-ip-header`)                         | `X-Real-IP`                                   |
 | `MAX_MESSAGE_QUEUE_SIZE`   | Maximum message queue capacity for inbound and outbound session queues (`faf.max-message-queue-size`)              | `100`                                         |
 | `PUBLISH_UNKNOWN_MESSAGES` | Forward unknown inbound messages without registered schemas (`faf.publish-unknown-messages`)                       | `false`                                       |
-| `UNKNOWN_MESSAGE_ROUTE`    | Route key used when forwarding unknown inbound messages (`faf.unknown-message-route`)                              | `legacy`                                      |
+| `UNKNOWN_MESSAGE_ROUTE`    | Route used in `inbound.faf.<route>.<command>` when forwarding unknown messages (`faf.unknown-message-route`)       | `legacy`                                      |
 
 ---
 
@@ -221,7 +235,7 @@ The service uses PostgreSQL for storing registered command schemas. Flyway runs 
     - `command` (`VARCHAR`): Command identifier.
     - `direction` (`VARCHAR`): `inbound` or `outbound`.
     - `schema` (`JSONB`): JSON Schema Draft 2020-12 specification.
-    - `route` (`VARCHAR`): Route segment used in the `lobby.<route>.<command>` routing key for inbound messages.
+    - `route` (`VARCHAR`): Route segment used in the `inbound.faf.<route>.<command>` routing key for inbound messages.
 
 ---
 
@@ -239,9 +253,6 @@ the [FAForever gitops-stack](https://github.com/FAForever/gitops-stack) Tilt set
 
 ### Running in Development Mode
 
-The dev config is setup to run as a local service
-using [Tilt via gitops-stack](https://github.com/FAForever/gitops-stack)
-
 Run the application in Quarkus development mode with live reload:
 
 ```bash
@@ -250,18 +261,45 @@ Run the application in Quarkus development mode with live reload:
 
 *(On Windows PowerShell: `.\gradlew.bat quarkusDev`)*
 
+By default `quarkusDev` runs with the `dev,tiltservices` profiles. The `tiltservices` profile connects to the PostgreSQL
+and RabbitMQ of the [Tilt setup in gitops-stack](https://github.com/FAForever/gitops-stack), using the same
+`DATABASE_*` and `RABBITMQ_*` settings as production.
+
+To use PostgreSQL and RabbitMQ containers started by Quarkus Dev Services instead (requires Docker), switch to the
+`devservices` profile:
+
+```bash
+./gradlew quarkusDev -Dquarkus.profile=dev,devservices
+```
+
+Logging in still needs Hydra, which Dev Services don't provide.
+
 In dev mode, traffic logging for WebSockets and SQL statement logging are enabled by default, and
 `faf.publish-unknown-messages` is set to `true`.
 
 ### Building & Testing
 
-To execute unit and integration tests:
+To execute the tests (requires Docker):
 
 ```bash
 ./gradlew test
 ```
 
-To build the executable application package:
+Without Docker, leave out the integration tests (tagged `integration`) and run only the component tests:
+
+```bash
+./gradlew test -PskipIntegrationTests
+```
+
+Besides the `@QuarkusComponentTest`s, the `integration` package holds `@QuarkusTest`s that run the whole application.
+`quarkus.test.profile` is `test,devservices`, and the `devservices` profile starts PostgreSQL and RabbitMQ containers
+with Quarkus Dev Services. The database and RabbitMQ connection settings only apply to the `prod` and `tiltservices`
+profiles, because Dev Services only start when they are unset. Instead of Hydra, `JwtKeyTestResource` generates a
+signing key so the tests can create their own access tokens. The tests connect to the WebSocket endpoint with the
+Quarkus WebSocket client and act as the backend services over RabbitMQ, checking routing and the JSON on both sides,
+and inject beans to check stored schemas and metrics.
+
+To build the executable application package (this runs the tests, so it also needs Docker):
 
 ```bash
 ./gradlew build

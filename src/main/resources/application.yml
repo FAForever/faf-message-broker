@@ -9,10 +9,6 @@ quarkus:
     name: faf-message-broker
   datasource:
     db-kind: postgresql
-    username: ${DATABASE_USER:faf-message-broker}
-    password: ${DATABASE_PASSWORD:banana}
-    jdbc:
-      url: jdbc:postgresql://${DATABASE_HOST:localhost}:${DATABASE_PORT:5432}/${DATABASE_NAME:faf-messages}?ssl=false
   flyway:
     migrate-at-start: true
   http:
@@ -24,6 +20,9 @@ quarkus:
       disable-default-mapper: true
   management:
     enabled: true
+  test:
+    # @QuarkusTests run against PostgreSQL and RabbitMQ containers started by Dev Services
+    profile: test,devservices
 
 faf:
   use-policy-server: ${USE_POLICY_SERVER:false}
@@ -39,6 +38,20 @@ reference:
     instance-id: ${HOSTNAME:local}
     lobby-exchange: ${LOBBY_EXCHANGE_NAME:faf-lobby}
     client-exchange: ${CLIENT_EXCHANGE_NAME:client-message}
+    # Routing keys and binding patterns shared by the channels below and the test channels in %test
+    routing-key:
+      # Client messages the services send to sessions or players, on the client exchange
+      outbound: outbound.#
+      # Client messages the broker publishes for the services (inbound.faf.<route>.<command> or inbound.gpg.<command>)
+      inbound: inbound.#
+      # Schemas the services register, on the lobby exchange
+      schema-update: schema.update.#
+      # The broker asking the services to send their schemas
+      schema-request: schema.request
+      # Services asking for the state of all sessions, answered on the reply-to queue
+      player-session-request: player.session.request
+      # Session state updates the broker publishes
+      player-session-update: player.session.update
 
 mp:
   messaging:
@@ -53,7 +66,7 @@ mp:
           auto-delete: true
           exclusive: true
           name: broker.message.outbound.${reference.faf.instance-id}
-        routing-keys: outbound.#
+        routing-keys: ${reference.faf.routing-key.outbound}
       lobby-schema-registration:
         connector: smallrye-rabbitmq
         exchange:
@@ -64,7 +77,7 @@ mp:
           auto-delete: true
           exclusive: true
           name: broker.schema.registration.${reference.faf.instance-id}
-        routing-keys: schema.update.#
+        routing-keys: ${reference.faf.routing-key.schema-update}
       player-active-request:
         connector: smallrye-rabbitmq
         exchange:
@@ -75,7 +88,7 @@ mp:
           auto-delete: true
           exclusive: true
           name: broker.session.request.${reference.faf.instance-id}
-        routing-keys: player.session.request
+        routing-keys: ${reference.faf.routing-key.player-session-request}
     outgoing:
       lobby-inbound:
         connector: smallrye-rabbitmq
@@ -87,13 +100,13 @@ mp:
         exchange:
           durable: true
           name: ${reference.faf.lobby-exchange}
-        default-routing-key: player.session.update
+        default-routing-key: ${reference.faf.routing-key.player-session-update}
       lobby-schema-request:
         connector: smallrye-rabbitmq
         exchange:
           durable: true
           name: ${reference.faf.lobby-exchange}
-        default-routing-key: schema.request
+        default-routing-key: ${reference.faf.routing-key.schema-request}
 
   jwt:
     verify:
@@ -102,11 +115,21 @@ mp:
       publickey:
         location: ${HYDRA_JWKS_URL:http://localhost:4444/.well-known/jwks.json}
 
-rabbitmq-host: ${RABBITMQ_HOST:localhost}
-rabbitmq-port: ${RABBITMQ_PORT:5672}
-rabbitmq-username: ${RABBITMQ_USER:faf-message-broker}
-rabbitmq-password: ${RABBITMQ_PASSWORD:banana}
-rabbitmq-virtual-host: ${RABBITMQ_VHOST:/faf-core}
+# Connections to external PostgreSQL and RabbitMQ: in production, and in dev mode against the services of the FAForever
+# gitops-stack Tilt setup (quarkusDev runs with dev,tiltservices by default). Not set for the devservices profile, because Dev Services only start when these are unset
+# and an empty value would hide the values Dev Services provide.
+"%prod,tiltservices":
+  quarkus:
+    datasource:
+      username: ${DATABASE_USER:faf-message-broker}
+      password: ${DATABASE_PASSWORD:banana}
+      jdbc:
+        url: jdbc:postgresql://${DATABASE_HOST:localhost}:${DATABASE_PORT:5432}/${DATABASE_NAME:faf-messages}?ssl=false
+  rabbitmq-host: ${RABBITMQ_HOST:localhost}
+  rabbitmq-port: ${RABBITMQ_PORT:5672}
+  rabbitmq-username: ${RABBITMQ_USER:faf-message-broker}
+  rabbitmq-password: ${RABBITMQ_PASSWORD:banana}
+  rabbitmq-virtual-host: ${RABBITMQ_VHOST:/faf-core}
 
 "%test":
   quarkus:
@@ -121,6 +144,68 @@ rabbitmq-virtual-host: ${RABBITMQ_VHOST:/faf-core}
           level: DEBUG
         "io.quarkus.websockets.next.traffic":
           level: DEBUG
+  mp:
+    messaging:
+      # Channels of RabbitMQTestClient, which plays the backend services in the @QuarkusTest integration tests. They use
+      # the application's exchanges, so they declare them with the same settings.
+      incoming:
+        # Receives the session state updates the broker publishes
+        test-player-session-updates:
+          connector: smallrye-rabbitmq
+          exchange:
+            durable: true
+            name: ${reference.faf.lobby-exchange}
+          queue:
+            durable: false
+            auto-delete: true
+            exclusive: true
+            name: test.player.session.updates
+          routing-keys: ${reference.faf.routing-key.player-session-update}
+        # Receives the client messages the broker publishes for the services
+        test-inbound-messages:
+          connector: smallrye-rabbitmq
+          exchange:
+            durable: true
+            name: ${reference.faf.client-exchange}
+          queue:
+            durable: false
+            auto-delete: true
+            exclusive: true
+            name: test.inbound.messages
+          routing-keys: ${reference.faf.routing-key.inbound}
+        # Reply-to queue for player session requests. Replies arrive through the default exchange, addressed by queue
+        # name, so the binding to the lobby exchange uses a routing key nothing publishes with.
+        test-player-session-replies:
+          connector: smallrye-rabbitmq
+          exchange:
+            durable: true
+            name: ${reference.faf.lobby-exchange}
+          queue:
+            durable: false
+            auto-delete: true
+            exclusive: true
+            name: test.player.session.replies
+          routing-keys: test.player.session.replies
+      # Publish like the services do; RabbitMQTestClient sets the routing key on each message
+      outgoing:
+        test-lobby:
+          connector: smallrye-rabbitmq
+          exchange:
+            durable: true
+            name: ${reference.faf.lobby-exchange}
+        test-client:
+          connector: smallrye-rabbitmq
+          exchange:
+            durable: true
+            name: ${reference.faf.client-exchange}
+
+# Starts PostgreSQL and RabbitMQ containers with Quarkus Dev Services (Docker required). Active in tests together with
+# the test profile (see quarkus.test.profile), and in dev mode with ./gradlew quarkusDev -Dquarkus.profile=dev,devservices.
+"%devservices":
+  quarkus:
+    devservices:
+      enabled: true
+  rabbitmq-virtual-host: /
 
 "%dev":
   faf:
