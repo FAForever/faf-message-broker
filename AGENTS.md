@@ -83,8 +83,9 @@ not `session`, so they import the classes under test.
   starts once for all of them. Drive the app from the outside with `LobbyTestClient` (Quarkus `BasicWebSocketConnector`),
   opened with `connect()` in a try-with-resources block, and the injected `RabbitMQTestClient` acting as a backend
   service. That bean has its own SmallRye channels (`@Incoming` methods and `Emitter`s), configured in the `%test`
-  profile of `application.yml`; to observe a new routing key, add a channel there. It clears what it received before
-  each test. Inject beans (`MeterRegistry`, repositories) to check internal state or wait for it. Wait
+  profile of `application.yml`: one outgoing channel per exchange, and one incoming channel per exchange bound with `#`
+  that records every message on it. Pick the expected message by routing key (`lobbyMessages().next(...)`,
+  `clientMessages().next(...)`). It clears what it received before each test. Inject beans (`MeterRegistry`, repositories) to check internal state or wait for it. Wait
   for asynchronous effects (RabbitMQ deliveries, metrics) with a timeout instead of sleeping.
 - Database and RabbitMQ connection settings live under `%prod,tiltservices` in `application.yml`. Don't move them to the
   base config or `%dev`: Dev Services only start when they are unset.
@@ -96,8 +97,8 @@ not `session`, so they import the classes under test.
 ## Things to keep in sync
 
 - **RabbitMQ channels:** `application.yml` is the source of truth for exchanges, queues and routing keys. Routing keys
-  and binding patterns are defined once under `reference.faf.routing-key` and referenced by both the application's
-  channels and the test channels in `%test`, so change them there. Keep the README's channel table, exchange
+  and binding patterns are defined once under `reference.faf.routing-key` and referenced by the application's channels,
+  so change them there. The integration tests assert the literal routing keys, as the services see them. Keep the README's channel table, exchange
   description and configuration table in sync with it in the same change.
 - **Protocol or behaviour changes:** update the relevant README section (handshake, `failed_message`, queuing, session
   tracking) in the same change.

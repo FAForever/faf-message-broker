@@ -38,12 +38,10 @@ reference:
     instance-id: ${HOSTNAME:local}
     lobby-exchange: ${LOBBY_EXCHANGE_NAME:faf-lobby}
     client-exchange: ${CLIENT_EXCHANGE_NAME:client-message}
-    # Routing keys and binding patterns shared by the channels below and the test channels in %test
+    # Routing keys and binding patterns of the channels below
     routing-key:
       # Client messages the services send to sessions or players, on the client exchange
       outbound: outbound.#
-      # Client messages the broker publishes for the services (inbound.faf.<route>.<command> or inbound.gpg.<command>)
-      inbound: inbound.#
       # Schemas the services register, on the lobby exchange
       schema-update: schema.update.#
       # The broker asking the services to send their schemas
@@ -148,9 +146,10 @@ mp:
     messaging:
       # Channels of RabbitMQTestClient, which plays the backend services in the @QuarkusTest integration tests. They use
       # the application's exchanges, so they declare them with the same settings.
+      # Each incoming channel records every message on one exchange; its queue is named after the channel. The lobby
+      # queue is also the reply-to queue for player session requests.
       incoming:
-        # Receives the session state updates the broker publishes
-        test-player-session-updates:
+        test-lobby-messages:
           connector: smallrye-rabbitmq
           exchange:
             durable: true
@@ -159,10 +158,8 @@ mp:
             durable: false
             auto-delete: true
             exclusive: true
-            name: test.player.session.updates
-          routing-keys: ${reference.faf.routing-key.player-session-update}
-        # Receives the client messages the broker publishes for the services
-        test-inbound-messages:
+          routing-keys: "#"
+        test-client-messages:
           connector: smallrye-rabbitmq
           exchange:
             durable: true
@@ -171,21 +168,7 @@ mp:
             durable: false
             auto-delete: true
             exclusive: true
-            name: test.inbound.messages
-          routing-keys: ${reference.faf.routing-key.inbound}
-        # Reply-to queue for player session requests. Replies arrive through the default exchange, addressed by queue
-        # name, so the binding to the lobby exchange uses a routing key nothing publishes with.
-        test-player-session-replies:
-          connector: smallrye-rabbitmq
-          exchange:
-            durable: true
-            name: ${reference.faf.lobby-exchange}
-          queue:
-            durable: false
-            auto-delete: true
-            exclusive: true
-            name: test.player.session.replies
-          routing-keys: test.player.session.replies
+          routing-keys: "#"
       # Publish like the services do; RabbitMQTestClient sets the routing key on each message
       outgoing:
         test-lobby:

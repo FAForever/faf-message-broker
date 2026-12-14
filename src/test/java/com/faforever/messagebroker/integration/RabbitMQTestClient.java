@@ -22,52 +22,47 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Predicate;
 
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.fail;
 
 /// Plays the part of the backend services in the integration tests, through its own SmallRye RabbitMQ channels on the
-/// broker Dev Services started. The channels are configured in the `%test` profile of `application.yml`, with the
-/// routing keys from `reference.faf.routing-key`. The incoming queues are bound at startup, so they receive everything
-/// the application publishes during the tests.
+/// broker Dev Services started. The channels are configured in the `%test` profile of `application.yml`: one outgoing
+/// channel per exchange, and one incoming channel per exchange whose queue is bound with `#`, so it records every
+/// message published on that exchange, including the ones this client publishes itself. The queues are bound at
+/// startup, so they receive everything published during the tests. Tests pick the messages they expect by routing key.
 @ApplicationScoped
 class RabbitMQTestClient {
 
     static final Duration TIMEOUT = Duration.ofSeconds(10);
 
+    /// The queue of the incoming lobby channel, named after the channel. Replies to [#requestPlayerSessions()] are sent
+    /// to it through the default exchange, so they arrive with this queue name as routing key.
+    static final String LOBBY_QUEUE = "test-lobby-messages";
+    private static final String CLIENT_QUEUE = "test-client-messages";
+
     private final Emitter<String> lobbyEmitter;
     private final Emitter<String> clientEmitter;
     private final String playerSessionRequestRoutingKey;
-    private final String playerSessionReplyQueue;
 
-    private final Subscription playerSessionUpdates = new Subscription("player session updates");
-    private final Subscription inboundMessages = new Subscription("inbound messages");
-    private final Subscription playerSessionReplies = new Subscription("player session replies");
+    private final Subscription lobbyMessages = new Subscription("lobby exchange");
+    private final Subscription clientMessages = new Subscription("client exchange");
 
     RabbitMQTestClient(@Channel("test-lobby") Emitter<String> lobbyEmitter,
                        @Channel("test-client") Emitter<String> clientEmitter,
                        @ConfigProperty(name = "reference.faf.routing-key.player-session-request")
-                       String playerSessionRequestRoutingKey,
-                       @ConfigProperty(name = "mp.messaging.incoming.test-player-session-replies.queue.name")
-                       String playerSessionReplyQueue) {
+                       String playerSessionRequestRoutingKey) {
         this.lobbyEmitter = lobbyEmitter;
         this.clientEmitter = clientEmitter;
         this.playerSessionRequestRoutingKey = playerSessionRequestRoutingKey;
-        this.playerSessionReplyQueue = playerSessionReplyQueue;
     }
 
-    @Incoming("test-player-session-updates")
-    CompletionStage<Void> onPlayerSessionUpdate(Message<Object> message) {
-        return record(playerSessionUpdates, message);
+    @Incoming(LOBBY_QUEUE)
+    CompletionStage<Void> onLobbyMessage(Message<Object> message) {
+        return record(lobbyMessages, message);
     }
 
-    @Incoming("test-inbound-messages")
-    CompletionStage<Void> onInboundMessage(Message<Object> message) {
-        return record(inboundMessages, message);
-    }
-
-    @Incoming("test-player-session-replies")
-    CompletionStage<Void> onPlayerSessionReply(Message<Object> message) {
-        return record(playerSessionReplies, message);
+    @Incoming(CLIENT_QUEUE)
+    CompletionStage<Void> onClientMessage(Message<Object> message) {
+        return record(clientMessages, message);
     }
 
     private static CompletionStage<Void> record(Subscription subscription, Message<Object> message) {
@@ -78,26 +73,21 @@ class RabbitMQTestClient {
         return message.ack();
     }
 
-    /// Messages the application published with the `player-session-update` routing key on the lobby exchange.
-    public Subscription playerSessionUpdates() {
-        return playerSessionUpdates;
+    /// Every message published on the lobby exchange (schemas, session states, session requests), and the replies to
+    /// [#requestPlayerSessions()].
+    public Subscription lobbyMessages() {
+        return lobbyMessages;
     }
 
-    /// Messages the application published with a routing key matching the `inbound` pattern on the client exchange.
-    public Subscription inboundMessages() {
-        return inboundMessages;
-    }
-
-    /// Replies to [#requestPlayerSessions()].
-    public Subscription playerSessionReplies() {
-        return playerSessionReplies;
+    /// Every message published on the client exchange: client messages for the services and messages for clients.
+    public Subscription clientMessages() {
+        return clientMessages;
     }
 
     /// Drops everything received so far, so a test only sees what it caused.
     public void clear() {
-        playerSessionUpdates.deliveries.clear();
-        inboundMessages.deliveries.clear();
-        playerSessionReplies.deliveries.clear();
+        lobbyMessages.deliveries.clear();
+        clientMessages.deliveries.clear();
     }
 
     /// Publishes a JSON message on the lobby exchange and waits until the broker has accepted it.
@@ -110,9 +100,10 @@ class RabbitMQTestClient {
         publish(clientEmitter, routingKey, json, null);
     }
 
-    /// Asks the application for the state of all its sessions. The replies arrive on [#playerSessionReplies()].
+    /// Asks the application for the state of all its sessions. The replies arrive on [#lobbyMessages()] with routing key
+    /// [#LOBBY_QUEUE].
     public void requestPlayerSessions() {
-        publish(lobbyEmitter, playerSessionRequestRoutingKey, "{}", playerSessionReplyQueue);
+        publish(lobbyEmitter, playerSessionRequestRoutingKey, "{}", LOBBY_QUEUE);
     }
 
     private static void publish(Emitter<String> emitter, String routingKey, String json, @Nullable String replyTo) {
@@ -142,7 +133,7 @@ class RabbitMQTestClient {
         }
     }
 
-    /// A message the application published, with the raw JSON body and the properties the tests check.
+    /// A message published on an exchange, with the raw JSON body and the properties the tests check.
     public record Received(
             String routingKey,
             String body,
@@ -159,28 +150,33 @@ class RabbitMQTestClient {
             this.name = name;
         }
 
-        public Received next() throws InterruptedException {
-            return next(_ -> true);
+        /// Returns the next message with the routing key, discarding the messages before it.
+        public Received next(String routingKey) throws InterruptedException {
+            return next(routingKey, _ -> true);
         }
 
-        public Received nextWithRoutingKey(String routingKey) throws InterruptedException {
-            return next(received -> received.routingKey().equals(routingKey));
-        }
-
-        /// Returns the next message matching the filter, discarding the messages before it.
-        public Received next(Predicate<Received> filter) throws InterruptedException {
+        /// Returns the next message with the routing key that matches the filter, discarding the messages before it.
+        public Received next(String routingKey, Predicate<Received> filter) throws InterruptedException {
             Received received;
             while ((received = deliveries.poll(TIMEOUT.toNanos(), TimeUnit.NANOSECONDS)) != null) {
-                if (filter.test(received)) {
+                if (received.routingKey().equals(routingKey) && filter.test(received)) {
                     return received;
                 }
             }
-            return fail("No matching message received on " + name + " within " + TIMEOUT);
+            return fail("No matching message with routing key " + routingKey + " received on " + name + " within " +
+                        TIMEOUT);
         }
 
-        public void assertNoMessage(Duration wait) throws InterruptedException {
-            Received received = deliveries.poll(wait.toMillis(), TimeUnit.MILLISECONDS);
-            assertNull(received, () -> "Unexpected message on " + name + ": " + received);
+        /// Asserts that no message with a routing key starting with the prefix arrives within the wait.
+        public void assertNoMessage(String routingKeyPrefix, Duration wait) throws InterruptedException {
+            long deadline = System.nanoTime() + wait.toNanos();
+            long remaining;
+            while ((remaining = deadline - System.nanoTime()) > 0) {
+                Received received = deliveries.poll(remaining, TimeUnit.NANOSECONDS);
+                if (received != null && received.routingKey().startsWith(routingKeyPrefix)) {
+                    fail("Unexpected message on " + name + ": " + received);
+                }
+            }
         }
     }
 }

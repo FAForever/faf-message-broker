@@ -8,8 +8,6 @@ import org.junit.jupiter.api.Test;
 import org.skyscreamer.jsonassert.JSONAssert;
 import org.skyscreamer.jsonassert.JSONCompareMode;
 
-import java.time.Duration;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -18,8 +16,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @QuarkusTest
 @WithTestResource(JwtKeyTestResource.class)
 class MessageRoutingIntegrationTest extends IntegrationTestBase {
-
-    private static final Duration NO_MESSAGE_WAIT = Duration.ofMillis(500);
 
     @Test
     void connectionMessageSchemasAreStoredAtStartup() {
@@ -52,7 +48,7 @@ class MessageRoutingIntegrationTest extends IntegrationTestBase {
             client.send("""
                         {"command": "%s", "request_id": "request-1", "value": "hello"}""".formatted(command));
 
-            Received delivery = rabbit.inboundMessages().nextWithRoutingKey("inbound.faf.game." + command);
+            Received delivery = rabbit.clientMessages().next("inbound.faf.game." + command);
             JSONAssert.assertEquals("""
                                     {
                                       "session_id": %d,
@@ -74,7 +70,7 @@ class MessageRoutingIntegrationTest extends IntegrationTestBase {
             client.send("""
                         {"command": "%s", "value": "hello"}""".formatted(command));
 
-            String requestId = json(rabbit.inboundMessages().nextWithRoutingKey("inbound.faf.game." + command)).path("message").path("request_id").stringValue();
+            String requestId = json(rabbit.clientMessages().next("inbound.faf.game." + command)).path("message").path("request_id").stringValue();
             assertTrue(requestId != null && !requestId.isBlank(), "request_id should have been generated");
         }
     }
@@ -96,7 +92,7 @@ class MessageRoutingIntegrationTest extends IntegrationTestBase {
                                       "message": "Invalid message received",
                                       "message_key": "message.invalid"
                                     }""", client.receive(), JSONCompareMode.NON_EXTENSIBLE);
-            rabbit.inboundMessages().assertNoMessage(NO_MESSAGE_WAIT);
+            rabbit.clientMessages().assertNoMessage("inbound.", NO_MESSAGE_WAIT);
         }
     }
 
@@ -116,7 +112,7 @@ class MessageRoutingIntegrationTest extends IntegrationTestBase {
                                       "message": "Invalid message received",
                                       "message_key": "message.invalid"
                                     }""", client.receive(), JSONCompareMode.NON_EXTENSIBLE);
-            rabbit.inboundMessages().assertNoMessage(NO_MESSAGE_WAIT);
+            rabbit.clientMessages().assertNoMessage("inbound.", NO_MESSAGE_WAIT);
         }
     }
 
@@ -129,7 +125,7 @@ class MessageRoutingIntegrationTest extends IntegrationTestBase {
             client.send("""
                         {"command": "GameState", "target": "game", "args": ["Idle"]}""");
 
-            Received delivery = rabbit.inboundMessages().nextWithRoutingKey("inbound.gpg.GameState");
+            Received delivery = rabbit.clientMessages().next("inbound.gpg.GameState");
             JSONAssert.assertEquals("""
                                     {
                                       "session_id": %d,
@@ -156,7 +152,7 @@ class MessageRoutingIntegrationTest extends IntegrationTestBase {
                                       "message": "Invalid message received",
                                       "message_key": "message.invalid"
                                     }""", client.receive(), JSONCompareMode.NON_EXTENSIBLE);
-            rabbit.inboundMessages().assertNoMessage(NO_MESSAGE_WAIT);
+            rabbit.clientMessages().assertNoMessage("inbound.", NO_MESSAGE_WAIT);
         }
     }
 
@@ -262,7 +258,7 @@ class MessageRoutingIntegrationTest extends IntegrationTestBase {
             long sessionId = authenticate(client, 38);
             rabbit.requestPlayerSessions();
 
-            Received reply = rabbit.playerSessionReplies().next(received -> json(received).path("session_id").longValue() == sessionId);
+            Received reply = rabbit.lobbyMessages().next(RabbitMQTestClient.LOBBY_QUEUE, received -> json(received).path("session_id").longValue() == sessionId);
             JSONAssert.assertEquals("""
                                     {
                                       "player_id": 38,

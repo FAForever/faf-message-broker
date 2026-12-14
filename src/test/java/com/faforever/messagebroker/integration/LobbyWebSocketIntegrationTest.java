@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Test;
 import org.skyscreamer.jsonassert.JSONAssert;
 import org.skyscreamer.jsonassert.JSONCompareMode;
 
-import java.time.Duration;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -52,7 +51,7 @@ class LobbyWebSocketIntegrationTest extends IntegrationTestBase {
             sessionId = authenticate(client, 11);
         }
 
-        Received gone = rabbit.playerSessionUpdates().next(
+        Received gone = rabbit.lobbyMessages().next(PLAYER_SESSION_UPDATE,
                 received -> json(received).path("session_id").longValue() == sessionId);
         JSONAssert.assertEquals("""
                                 {
@@ -77,7 +76,7 @@ class LobbyWebSocketIntegrationTest extends IntegrationTestBase {
                         {"command": "auth", "request_id": "auth-1", "token": "%s", "unique_id": "uid"}""".formatted(
                     accessToken(12, Set.of("lobby"))));
 
-            Received update = rabbit.playerSessionUpdates().next(
+            Received update = rabbit.lobbyMessages().next(PLAYER_SESSION_UPDATE,
                     received -> json(received).path("session_id").longValue() == sessionId);
             JSONAssert.assertEquals("""
                                     {
@@ -155,11 +154,11 @@ class LobbyWebSocketIntegrationTest extends IntegrationTestBase {
         try (LobbyTestClient client = connect()) {
             client.send("""
                         {"command": "%s", "request_id": "passthrough-1", "value": "hello"}""".formatted(command));
-            rabbit.inboundMessages().assertNoMessage(Duration.ofMillis(500));
+            rabbit.clientMessages().assertNoMessage("inbound.", NO_MESSAGE_WAIT);
 
             long sessionId = authenticate(client, 15);
 
-            Received published = rabbit.inboundMessages().nextWithRoutingKey("inbound.faf.game." + command);
+            Received published = rabbit.clientMessages().next("inbound.faf.game." + command);
             JSONAssert.assertEquals("""
                                     {
                                       "session_id": %d,
