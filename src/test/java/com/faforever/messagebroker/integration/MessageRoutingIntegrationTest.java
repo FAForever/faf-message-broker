@@ -11,8 +11,9 @@ import org.skyscreamer.jsonassert.JSONCompareMode;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/// Exercises the message paths between WebSocket clients and backend services over RabbitMQ: schema registration,
-/// validated inbound publishing, outbound routing to sessions, players and everyone, and session state requests.
+/// The communication contracts between WebSocket clients and backend services over RabbitMQ and with the database:
+/// schema registration and storage, inbound messages and their rejection, outbound routing to sessions, players and
+/// everyone, kicks, and session state requests.
 @QuarkusTest
 @WithTestResource(JwtKeyTestResource.class)
 class MessageRoutingIntegrationTest extends IntegrationTestBase {
@@ -39,28 +40,6 @@ class MessageRoutingIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    void validLobbyMessageIsPublishedToSchemaRoute() throws Exception {
-        String command = registerInboundSchema("game");
-
-        try (LobbyTestClient client = connect()) {
-            long sessionId = authenticate(client, 21);
-
-            client.send("""
-                        {"command": "%s", "request_id": "request-1", "value": "hello"}""".formatted(command));
-
-            Received delivery = rabbit.clientMessages().next("inbound.faf.game." + command);
-            JSONAssert.assertEquals("""
-                                    {
-                                      "session_id": %d,
-                                      "player_id": 21,
-                                      "message": {"command": "%s", "request_id": "request-1", "value": "hello"}
-                                    }""".formatted(sessionId, command), delivery.body(), JSONCompareMode.NON_EXTENSIBLE);
-            assertEquals("application/json", delivery.contentType());
-            assertEquals(2, delivery.deliveryMode(), "inbound messages must be persistent");
-        }
-    }
-
-    @Test
     void lobbyMessageWithoutRequestIdIsPublishedWithGeneratedRequestId() throws Exception {
         String command = registerInboundSchema("game");
 
@@ -70,13 +49,15 @@ class MessageRoutingIntegrationTest extends IntegrationTestBase {
             client.send("""
                         {"command": "%s", "value": "hello"}""".formatted(command));
 
-            String requestId = json(rabbit.clientMessages().next("inbound.faf.game." + command)).path("message").path("request_id").stringValue();
+            String requestId = json(rabbit.clientMessages().next("inbound.faf.game." + command)).path("message")
+                                                                                               .path("request_id")
+                                                                                               .stringValue();
             assertTrue(requestId != null && !requestId.isBlank(), "request_id should have been generated");
         }
     }
 
     @Test
-    void lobbyMessageFailingSchemaIsRejected() throws Exception {
+    void lobbyMessageFailingSchemaIsAnsweredWithFailedMessageAndNotPublished() throws Exception {
         String command = registerInboundSchema("game");
 
         try (LobbyTestClient client = connect()) {
@@ -97,28 +78,7 @@ class MessageRoutingIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    void unknownLobbyCommandIsRejected() throws Exception {
-
-        try (LobbyTestClient client = connect()) {
-            authenticate(client, 24);
-
-            client.send("""
-                        {"command": "no_such_command", "request_id": "request-1"}""");
-
-            JSONAssert.assertEquals("""
-                                    {
-                                      "command": "failed_message",
-                                      "request_id": "request-1",
-                                      "message": "Invalid message received",
-                                      "message_key": "message.invalid"
-                                    }""", client.receive(), JSONCompareMode.NON_EXTENSIBLE);
-            rabbit.clientMessages().assertNoMessage("inbound.", NO_MESSAGE_WAIT);
-        }
-    }
-
-    @Test
     void gameMessageIsPublishedToGpgRoute() throws Exception {
-
         try (LobbyTestClient client = connect()) {
             long sessionId = authenticate(client, 25);
 
@@ -137,51 +97,27 @@ class MessageRoutingIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    void invalidGameMessageIsRejected() throws Exception {
-
+    void outboundMessageIsDeliveredToTargetSession() throws Exception {
         try (LobbyTestClient client = connect()) {
-            authenticate(client, 26);
-
-            client.send("""
-                        {"command": "GameState", "target": "game", "args": ["Idle"], "extra": true}""");
-
-            JSONAssert.assertEquals("""
-                                    {
-                                      "command": "failed_message",
-                                      "request_id": "",
-                                      "message": "Invalid message received",
-                                      "message_key": "message.invalid"
-                                    }""", client.receive(), JSONCompareMode.NON_EXTENSIBLE);
-            rabbit.clientMessages().assertNoMessage("inbound.", NO_MESSAGE_WAIT);
-        }
-    }
-
-    @Test
-    void outboundMessageIsDeliveredToTargetSessionOnly() throws Exception {
-        try (LobbyTestClient target = connect(); LobbyTestClient otherSessionOfSamePlayer = connect()) {
-            long targetSessionId = authenticate(target, 31);
-            authenticate(otherSessionOfSamePlayer, 31);
+            long sessionId = authenticate(client, 31);
 
             rabbit.publishToClient("outbound.test", """
                     {
                       "target": {"@type": "session", "session_id": %d},
                       "message": {"command": "custom_notice", "request_id": "out-1", "text": "hi", "nested": {"a": [1, 2]}}
-                    }""".formatted(targetSessionId));
+                    }""".formatted(sessionId));
 
             JSONAssert.assertEquals("""
                                     {"command": "custom_notice", "request_id": "out-1", "text": "hi", "nested": {"a": [1, 2]}}""",
-                                    target.receive(), JSONCompareMode.NON_EXTENSIBLE);
-            otherSessionOfSamePlayer.assertNoMessage(NO_MESSAGE_WAIT);
+                                    client.receive(), JSONCompareMode.NON_EXTENSIBLE);
         }
     }
 
     @Test
     void outboundMessageIsDeliveredToAllSessionsOfTargetPlayer() throws Exception {
-        try (LobbyTestClient first = connect(); LobbyTestClient second = connect();
-             LobbyTestClient otherPlayer = connect()) {
+        try (LobbyTestClient first = connect(); LobbyTestClient second = connect()) {
             authenticate(first, 32);
             authenticate(second, 32);
-            authenticate(otherPlayer, 33);
 
             rabbit.publishToClient("outbound.test", """
                     {
@@ -193,7 +129,6 @@ class MessageRoutingIntegrationTest extends IntegrationTestBase {
                               {"command": "custom_notice", "request_id": "out-2"}""";
             JSONAssert.assertEquals(expected, first.receive(), JSONCompareMode.NON_EXTENSIBLE);
             JSONAssert.assertEquals(expected, second.receive(), JSONCompareMode.NON_EXTENSIBLE);
-            otherPlayer.assertNoMessage(NO_MESSAGE_WAIT);
         }
     }
 
@@ -213,23 +148,6 @@ class MessageRoutingIntegrationTest extends IntegrationTestBase {
                               {"command": "custom_notice", "request_id": "out-3"}""";
             JSONAssert.assertEquals(expected, first.receive(), JSONCompareMode.NON_EXTENSIBLE);
             JSONAssert.assertEquals(expected, second.receive(), JSONCompareMode.NON_EXTENSIBLE);
-        }
-    }
-
-    @Test
-    void outboundConnectionMessageIsSerializedAsTyped() throws Exception {
-        try (LobbyTestClient client = connect()) {
-            long sessionId = authenticate(client, 36);
-
-            rabbit.publishToClient("outbound.test", """
-                    {
-                      "target": {"@type": "session", "session_id": %d},
-                      "message": {"command": "ping", "request_id": "ping-from-service"}
-                    }""".formatted(sessionId));
-
-            JSONAssert.assertEquals("""
-                                    {"command": "ping", "request_id": "ping-from-service"}""", client.receive(),
-                                    JSONCompareMode.NON_EXTENSIBLE);
         }
     }
 
@@ -258,7 +176,8 @@ class MessageRoutingIntegrationTest extends IntegrationTestBase {
             long sessionId = authenticate(client, 38);
             rabbit.requestPlayerSessions();
 
-            Received reply = rabbit.lobbyMessages().next(RabbitMQTestClient.LOBBY_QUEUE, received -> json(received).path("session_id").longValue() == sessionId);
+            Received reply = rabbit.lobbyMessages().next(RabbitMQTestClient.LOBBY_QUEUE,
+                    received -> json(received).path("session_id").longValue() == sessionId);
             JSONAssert.assertEquals("""
                                     {
                                       "player_id": 38,

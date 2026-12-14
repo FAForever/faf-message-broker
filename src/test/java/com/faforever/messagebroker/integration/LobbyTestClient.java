@@ -14,7 +14,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -58,11 +57,6 @@ final class LobbyTestClient implements AutoCloseable {
         String message = frame.substring(0, frame.length() - 1);
         assertEquals(-1, message.indexOf('\n'), () -> "Frame holds more than one message: " + frame);
         return message;
-    }
-
-    public void assertNoMessage(Duration wait) throws InterruptedException {
-        String frame = received.poll(wait.toMillis(), TimeUnit.MILLISECONDS);
-        assertNull(frame, () -> "Unexpected message received: " + frame);
     }
 
     /// Waits for the server to close the connection.

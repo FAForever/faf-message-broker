@@ -297,7 +297,8 @@ with Quarkus Dev Services. The database and RabbitMQ connection settings only ap
 profiles, because Dev Services only start when they are unset. Instead of Hydra, `JwtKeyTestResource` generates a
 signing key so the tests can create their own access tokens. The tests connect to the WebSocket endpoint with the
 Quarkus WebSocket client and act as the backend services over RabbitMQ, checking routing and the JSON on both sides,
-and inject the schema repository to check and wait for stored schemas.
+and inject the schema repository to check and wait for stored schemas. They pin each communication contract with one case;
+the component tests cover the variations.
 
 To build the executable application package (this runs the tests, so it also needs Docker):
 

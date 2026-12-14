@@ -11,9 +11,9 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/// Exercises the connection protocol (ping, session, authentication) through the WebSocket endpoint, the player
-/// session updates the broker publishes to RabbitMQ as sessions come and go, and passthrough messages reaching
-/// RabbitMQ.
+/// The communication contracts of a client connection through the WebSocket endpoint: the connection protocol (ping,
+/// session, authentication and its rejection), the player session updates the broker publishes to RabbitMQ as sessions
+/// come and go, and a passthrough message reaching RabbitMQ.
 @QuarkusTest
 @WithTestResource(JwtKeyTestResource.class)
 class LobbyWebSocketIntegrationTest extends IntegrationTestBase {
@@ -45,27 +45,6 @@ class LobbyWebSocketIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    void closingConnectionPublishesGonePlayerSession() throws Exception {
-        long sessionId;
-        try (LobbyTestClient client = connect()) {
-            sessionId = authenticate(client, 11);
-        }
-
-        Received gone = rabbit.lobbyMessages().next(PLAYER_SESSION_UPDATE,
-                received -> json(received).path("session_id").longValue() == sessionId);
-        JSONAssert.assertEquals("""
-                                {
-                                  "player_id": 11,
-                                  "session_id": %d,
-                                  "ip_address": "%s",
-                                  "state": {"@type": "gone"}
-                                }""".formatted(sessionId, CLIENT_IP), gone.body(),
-                                JSONCompareMode.NON_EXTENSIBLE);
-        assertEquals("application/json", gone.contentType());
-        assertEquals(2, gone.deliveryMode(), "player session updates must be persistent");
-    }
-
-    @Test
     void newPlayerSessionIsPublishedOnAuthentication() throws Exception {
         try (LobbyTestClient client = connect()) {
             client.send("""
@@ -92,7 +71,28 @@ class LobbyWebSocketIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    void invalidTokenIsRejectedAndConnectionClosed() throws Exception {
+    void closingConnectionPublishesGonePlayerSession() throws Exception {
+        long sessionId;
+        try (LobbyTestClient client = connect()) {
+            sessionId = authenticate(client, 11);
+        }
+
+        Received gone = rabbit.lobbyMessages().next(PLAYER_SESSION_UPDATE,
+                received -> json(received).path("session_id").longValue() == sessionId);
+        JSONAssert.assertEquals("""
+                                {
+                                  "player_id": 11,
+                                  "session_id": %d,
+                                  "ip_address": "%s",
+                                  "state": {"@type": "gone"}
+                                }""".formatted(sessionId, CLIENT_IP), gone.body(),
+                                JSONCompareMode.NON_EXTENSIBLE);
+        assertEquals("application/json", gone.contentType());
+        assertEquals(2, gone.deliveryMode(), "player session updates must be persistent");
+    }
+
+    @Test
+    void rejectedAuthenticationIsAnsweredAndConnectionClosed() throws Exception {
         try (LobbyTestClient client = connect()) {
             client.send("""
                         {"command": "auth", "request_id": "auth-1", "token": "not-a-jwt", "unique_id": "uid"}""");
@@ -109,54 +109,14 @@ class LobbyWebSocketIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    void tokenWithoutLobbyScopeIsRejectedAndConnectionClosed() throws Exception {
-        try (LobbyTestClient client = connect()) {
-            client.send("""
-                        {"command": "auth", "request_id": "auth-1", "token": "%s", "unique_id": "uid"}""".formatted(
-                    accessToken(13, Set.of("openid"))));
-
-            JSONAssert.assertEquals("""
-                                    {
-                                      "command": "authentication_failed",
-                                      "request_id": "auth-1",
-                                      "reason_key": "invalid_scope",
-                                      "text": "Token does not have permission to login to the lobby server"
-                                    }""", client.receive(), JSONCompareMode.NON_EXTENSIBLE);
-            client.awaitClosedByServer();
-        }
-    }
-
-    @Test
-    void secondAuthenticationIsRejected() throws Exception {
-        try (LobbyTestClient client = connect()) {
-            long sessionId = authenticate(client, 14);
-
-            client.send("""
-                        {"command": "auth", "request_id": "auth-2", "token": "%s", "unique_id": "uid"}""".formatted(
-                    accessToken(14, Set.of("lobby"))));
-
-            JSONAssert.assertEquals("""
-                                    {
-                                      "command": "authentication_failed",
-                                      "request_id": "auth-2",
-                                      "reason_key": "prev_auth",
-                                      "text": "Connection previously authenticated"
-                                    }""", client.receive(), JSONCompareMode.NON_EXTENSIBLE);
-            client.awaitClosedByServer();
-            awaitPlayerSessionUpdate(sessionId, "gone");
-        }
-    }
-
-    @Test
-    void validPassthroughMessageSentBeforeAuthenticationIsPublishedOnceAuthenticated() throws Exception {
+    void validPassthroughMessageIsPublishedToSchemaRoute() throws Exception {
         String command = registerInboundSchema("game");
 
         try (LobbyTestClient client = connect()) {
+            long sessionId = authenticate(client, 15);
+
             client.send("""
                         {"command": "%s", "request_id": "passthrough-1", "value": "hello"}""".formatted(command));
-            rabbit.clientMessages().assertNoMessage("inbound.", NO_MESSAGE_WAIT);
-
-            long sessionId = authenticate(client, 15);
 
             Received published = rabbit.clientMessages().next("inbound.faf.game." + command);
             JSONAssert.assertEquals("""

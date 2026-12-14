@@ -77,6 +77,12 @@ not `session`, so they import the classes under test.
 
 - For a single bean, use `@QuarkusComponentTest` with `@InjectMock` for collaborators and `@TestConfigProperty` for
   config.
+- Write an integration test for anything that saves to the database or sends a message to a service, the broker or a
+  client. Integration tests pin the communication contracts (what is stored, and the routing key, properties and JSON
+  of each kind of message), not every option: one representative case per contract is enough, for example one rejected
+  login for `authentication_failed`. Enumerate the variations (each rejection reason, queuing, concurrency) in the
+  `@QuarkusComponentTest`s of the bean that handles them, such as `SessionHandlerTest`, `MessageBrokerTest` and
+  `MessageSerializationTest`.
 - For behaviour across the endpoint, RabbitMQ and the database, write a `@QuarkusTest` in the `integration` package.
   These run with the `test,devservices` profiles (`quarkus.test.profile`), so Dev Services start PostgreSQL and RabbitMQ.
   Annotate each class with `@WithTestResource(JwtKeyTestResource.class)` and extend `IntegrationTestBase`, so Quarkus
