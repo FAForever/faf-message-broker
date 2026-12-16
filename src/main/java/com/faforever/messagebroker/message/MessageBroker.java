@@ -57,7 +57,6 @@ import java.util.stream.Collectors;
 
 @Slf4j
 @ApplicationScoped
-@RunOnVirtualThread
 public class MessageBroker {
 
     private final FAFProperties fafProperties;
@@ -118,6 +117,7 @@ public class MessageBroker {
 
     @Incoming("lobby-schema-registration")
     @Counted("faf.schema.registrations")
+    @RunOnVirtualThread
     void handleLobbySchemaRegistration(LobbySchemaDetails lobbySchemaDetails) {
         saveSchemaDetails(lobbySchemaDetails);
         registerSchema(lobbySchemaDetails);
@@ -156,6 +156,7 @@ public class MessageBroker {
     @Scheduled(every = "${faf.player-session-status-refresh-period}",
                skipExecutionIf = Scheduled.ApplicationNotRunning.class,
                concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    @RunOnVirtualThread
     void sendPlayerSessionUpdates() {
         playerSessionMap.entrySet()
                         .stream()
@@ -173,12 +174,14 @@ public class MessageBroker {
     @Scheduled(every = "${reference.faf.ping-interval}",
                skipExecutionIf = Scheduled.ApplicationNotRunning.class,
                concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    @RunOnVirtualThread
     void sendPing() {
         sendMessageToAll(new ConnectionMessage.Ping(UUID.randomUUID().toString()));
     }
 
     @Incoming("player-active-request")
     @Counted("faf.player.session.requests")
+    @RunOnVirtualThread
     CompletionStage<Void> handlePlayerSessionRequest(Message<Object> message) {
         Metadata metadata = message.getMetadata(IncomingRabbitMQMetadata.class)
                                    .map(IncomingRabbitMQMetadata::getReplyTo)
@@ -274,6 +277,7 @@ public class MessageBroker {
     @MDCPopulated
     @Incoming("lobby-outbound")
     @Timed(value = "faf.messages", extraTags = {"direction", "outbound"}, histogram = true)
+    @RunOnVirtualThread
     void handleOutboundMessage(@MeterTag(value = "command",
                                          resolver = ProtocolMessageCommandResolver.class) OutboundPassthroughMessage outboundPassthroughMessage) {
         ProtocolMessage.Outgoing message = outboundPassthroughMessage.message();
