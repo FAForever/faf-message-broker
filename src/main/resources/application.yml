@@ -113,9 +113,7 @@ mp:
       publickey:
         location: ${HYDRA_JWKS_URL:http://localhost:4444/.well-known/jwks.json}
 
-# Connections to external PostgreSQL and RabbitMQ: in production, and in dev mode against the services of the FAForever
-# gitops-stack Tilt setup (quarkusDev runs with dev,tiltservices by default). Not set for the devservices profile, because Dev Services only start when these are unset
-# and an empty value would hide the values Dev Services provide.
+# Not in the base config: Dev Services only start when these are unset, and an empty value would hide theirs.
 "%prod,tiltservices":
   quarkus:
     datasource:
@@ -144,10 +142,7 @@ mp:
           level: DEBUG
   mp:
     messaging:
-      # Channels of RabbitMQTestClient, which plays the backend services in the @QuarkusTest integration tests. They use
-      # the application's exchanges, so they declare them with the same settings.
-      # Each incoming channel records every message on one exchange; its queue is named after the channel. The lobby
-      # queue is also the reply-to queue for player session requests.
+      # RabbitMQTestClient channels. They declare the application's exchanges, so the settings must match.
       incoming:
         test-lobby-messages:
           connector: smallrye-rabbitmq
@@ -169,7 +164,6 @@ mp:
             auto-delete: true
             exclusive: true
           routing-keys: "#"
-      # Publish like the services do; RabbitMQTestClient sets the routing key on each message
       outgoing:
         test-lobby:
           connector: smallrye-rabbitmq
@@ -182,8 +176,6 @@ mp:
             durable: true
             name: ${reference.faf.client-exchange}
 
-# Starts PostgreSQL and RabbitMQ containers with Quarkus Dev Services (Docker required). Active in tests together with
-# the test profile (see quarkus.test.profile), and in dev mode with ./gradlew quarkusDev -Dquarkus.profile=dev,devservices.
 "%devservices":
   quarkus:
     devservices:

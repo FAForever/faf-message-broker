@@ -420,7 +420,6 @@ class SessionHandlerTest {
         }
     }
 
-    /// Controls and observes the executor for one direction of the session
     static class ExecutorControl {
 
         private final Semaphore started = new Semaphore(0);
@@ -467,17 +466,14 @@ class SessionHandlerTest {
             gate.countDown();
         }
 
-        /// Waits until a task has been taken from the queue and has begun executing
         void awaitTaskStarted() throws InterruptedException {
             started.acquire();
         }
 
-        /// Waits until a task has finished executing
         void awaitTaskCompleted() throws InterruptedException {
             completed.acquire();
         }
 
-        /// Waits until shutdown has been requested
         void awaitShutdownRequest() throws InterruptedException {
             shutdownRequest.await();
         }

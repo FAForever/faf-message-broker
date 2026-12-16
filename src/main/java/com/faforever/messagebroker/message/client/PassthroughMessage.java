@@ -7,9 +7,8 @@ import tools.jackson.databind.node.StringNode;
 
 import java.util.UUID;
 
-// PassthroughMessage needs a custom serializer so that the internal message is used as the value to serialize.
-// This is necessary because @JsonValue doesn't work on a class when it is part of a polymorphic hierarchy.
-// When it is part of a polymorphic hierarchy Jackson always outputs the value as an array [{FQCN}, {JSONVALUE}]
+// A custom serializer instead of @JsonValue: in a polymorphic hierarchy Jackson writes @JsonValue types as
+// [{FQCN}, {JSONVALUE}] instead of the bare message.
 @JsonSerialize(using = PassthroughSerializer.class)
 sealed public interface PassthroughMessage extends ProtocolMessage.Outgoing, ProtocolMessage.Incoming {
 

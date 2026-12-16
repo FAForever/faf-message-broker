@@ -24,11 +24,8 @@ import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.fail;
 
-/// Plays the part of the backend services in the integration tests, through its own SmallRye RabbitMQ channels on the
-/// broker Dev Services started. The channels are configured in the `%test` profile of `application.yml`: one outgoing
-/// channel per exchange, and one incoming channel per exchange whose queue is bound with `#`, so it records every
-/// message published on that exchange, including the ones this client publishes itself. The queues are bound at
-/// startup, so they receive everything published during the tests. Tests pick the messages they expect by routing key.
+/// Plays the backend services. Its incoming queues are bound with `#` at startup, so they record every message on
+/// their exchange, including the ones this client publishes itself.
 @ApplicationScoped
 class RabbitMQTestClient {
 
@@ -73,35 +70,27 @@ class RabbitMQTestClient {
         return message.ack();
     }
 
-    /// Every message published on the lobby exchange (schemas, session states, session requests), and the replies to
-    /// [#requestPlayerSessions()].
     public Subscription lobbyMessages() {
         return lobbyMessages;
     }
 
-    /// Every message published on the client exchange: client messages for the services and messages for clients.
     public Subscription clientMessages() {
         return clientMessages;
     }
 
-    /// Drops everything received so far, so a test only sees what it caused.
     public void clear() {
         lobbyMessages.deliveries.clear();
         clientMessages.deliveries.clear();
     }
 
-    /// Publishes a JSON message on the lobby exchange and waits until the broker has accepted it.
     public void publishToLobby(String routingKey, String json) {
         publish(lobbyEmitter, routingKey, json, null);
     }
 
-    /// Publishes a JSON message on the client exchange and waits until the broker has accepted it.
     public void publishToClient(String routingKey, String json) {
         publish(clientEmitter, routingKey, json, null);
     }
 
-    /// Asks the application for the state of all its sessions. The replies arrive on [#lobbyMessages()] with routing key
-    /// [#LOBBY_QUEUE].
     public void requestPlayerSessions() {
         publish(lobbyEmitter, playerSessionRequestRoutingKey, "{}", LOBBY_QUEUE);
     }
@@ -133,7 +122,6 @@ class RabbitMQTestClient {
         }
     }
 
-    /// A message published on an exchange, with the raw JSON body and the properties the tests check.
     public record Received(
             String routingKey,
             String body,
@@ -150,12 +138,12 @@ class RabbitMQTestClient {
             this.name = name;
         }
 
-        /// Returns the next message with the routing key, discarding the messages before it.
+        /// Discards the messages before the match.
         public Received next(String routingKey) throws InterruptedException {
             return next(routingKey, _ -> true);
         }
 
-        /// Returns the next message with the routing key that matches the filter, discarding the messages before it.
+        /// Discards the messages before the match.
         public Received next(String routingKey, Predicate<Received> filter) throws InterruptedException {
             Received received;
             while ((received = deliveries.poll(TIMEOUT.toNanos(), TimeUnit.NANOSECONDS)) != null) {
@@ -167,7 +155,6 @@ class RabbitMQTestClient {
                         TIMEOUT);
         }
 
-        /// Asserts that no message with a routing key starting with the prefix arrives within the wait.
         public void assertNoMessage(String routingKeyPrefix, Duration wait) throws InterruptedException {
             long deadline = System.nanoTime() + wait.toNanos();
             long remaining;

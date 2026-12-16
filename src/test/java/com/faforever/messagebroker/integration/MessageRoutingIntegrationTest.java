@@ -11,9 +11,6 @@ import org.skyscreamer.jsonassert.JSONCompareMode;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/// The communication contracts between WebSocket clients and backend services over RabbitMQ and with the database:
-/// schema registration and storage, inbound messages and their rejection, outbound routing to sessions, players and
-/// everyone, kicks, and session state requests.
 @QuarkusTest
 @WithTestResource(JwtKeyTestResource.class)
 class MessageRoutingIntegrationTest extends IntegrationTestBase {

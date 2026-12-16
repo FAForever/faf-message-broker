@@ -23,11 +23,6 @@ import java.util.UUID;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/// Shared setup for the `@QuarkusTest` integration tests, which run the whole application in the test JVM with the
-/// `test,devservices` profiles. The injected [RabbitMQTestClient] records every message on the lobby and client
-/// exchanges and is cleared before each test. Each test opens WebSocket clients with [#connect()] in a try-with-resources block. Connection settings for the
-/// Dev Services containers and the JWT signing key come from the application config.
-///
 /// Tagged `integration` (inherited by the test classes), so `./gradlew test -PskipIntegrationTests` can leave them out.
 @Tag(IntegrationTestBase.TAG)
 abstract class IntegrationTestBase {
@@ -55,8 +50,7 @@ abstract class IntegrationTestBase {
 
     @Inject JsonMapper jsonMapper;
 
-    /// Registers an inbound schema the way a backend service does and waits until the broker has stored it in the
-    /// database. The broker applies a schema right after storing it.
+    /// Waits for the schema to be stored, because the broker applies a schema right after storing it.
     String registerInboundSchema(String route) {
         String command = "test_" + UUID.randomUUID().toString().replace("-", "");
         rabbit.publishToLobby("schema.update.test", """
@@ -93,7 +87,6 @@ abstract class IntegrationTestBase {
         rabbit.clear();
     }
 
-    /// Opens a new client. The caller owns it and closes it, usually with try-with-resources.
     LobbyTestClient connect() {
         return LobbyTestClient.connect(connectors.get(), endpoint, CLIENT_IP);
     }
@@ -102,8 +95,7 @@ abstract class IntegrationTestBase {
         return Jwt.subject(String.valueOf(playerId)).claim("scp", List.copyOf(scopes)).sign();
     }
 
-    /// Asks for a session, authenticates with a valid token and waits until the broker has published the new session,
-    /// at which point the session is registered and reachable from RabbitMQ. Returns the session id.
+    /// Waits for the published new session, because only then is the session reachable from RabbitMQ.
     long authenticate(LobbyTestClient client, int playerId) throws Exception {
         client.send("""
                     {"command": "ask_session", "request_id": "session-request", "user_agent": "integration-test", "version": "1.0"}""");
@@ -118,7 +110,6 @@ abstract class IntegrationTestBase {
         return sessionId;
     }
 
-    /// Waits until a player session update for the session in the given state has been published.
     void awaitPlayerSessionUpdate(long sessionId, String state) throws InterruptedException {
         rabbit.lobbyMessages().next(PLAYER_SESSION_UPDATE, candidate -> {
             JsonNode update = json(candidate);

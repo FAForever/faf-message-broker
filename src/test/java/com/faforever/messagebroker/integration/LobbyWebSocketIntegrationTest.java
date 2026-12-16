@@ -11,9 +11,6 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/// The communication contracts of a client connection through the WebSocket endpoint: the connection protocol (ping,
-/// session, authentication and its rejection), the player session updates the broker publishes to RabbitMQ as sessions
-/// come and go, and a passthrough message reaching RabbitMQ.
 @QuarkusTest
 @WithTestResource(JwtKeyTestResource.class)
 class LobbyWebSocketIntegrationTest extends IntegrationTestBase {

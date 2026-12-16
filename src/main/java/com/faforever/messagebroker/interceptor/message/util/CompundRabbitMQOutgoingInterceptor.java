@@ -6,7 +6,6 @@ import org.eclipse.microprofile.reactive.messaging.Message;
 import java.util.Collection;
 import java.util.List;
 
-//Used to apply multiple outgoing interceptors
 public abstract class CompundRabbitMQOutgoingInterceptor implements OutgoingInterceptor {
 
     private final List<OutgoingInterceptor> outgoingInterceptors;

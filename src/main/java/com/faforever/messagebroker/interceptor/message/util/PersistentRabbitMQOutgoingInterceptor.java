@@ -4,7 +4,6 @@ import io.smallrye.reactive.messaging.OutgoingInterceptor;
 import io.smallrye.reactive.messaging.rabbitmq.OutgoingRabbitMQMetadata;
 import org.eclipse.microprofile.reactive.messaging.Message;
 
-//Used to ensure all rabbitmq messages are persistent
 public class PersistentRabbitMQOutgoingInterceptor implements OutgoingInterceptor {
 
     @Override

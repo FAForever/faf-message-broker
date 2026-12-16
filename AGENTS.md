@@ -64,6 +64,9 @@ not `session`, so they import the classes under test.
   Quarkus BOM manages. Renovate handles version bumps.
 - **Modern Java 25.** Use records, sealed types, pattern matching, unnamed variables (`_`) and virtual threads
   (`@RunOnVirtualThread`, `Thread.ofVirtual()`). Write doc comments as Markdown `///` comments, not `/** */`.
+- **Comments.** Keep them minimal. Don't restate what the names and code already say; explain *why* for complicated
+  logic, non-obvious behaviour or surprising library usage (see `PassthroughMessage`). Configuration is documented in
+  the README table, not in comments.
 - **Lombok.** Use `@Slf4j`. `lombok.config` renames the logger field to `LOG`, so log with `LOG.info(...)`.
 - **CDI.** Prefer constructor injection and `final` fields. Use qualifiers and `@Produces` methods instead of injecting
   factories (see `SessionExecutorProducer` with `@Inbound` and `@Outbound`).
