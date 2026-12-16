@@ -112,8 +112,3 @@ not `session`, so they import the classes under test.
 - **Protocol or behaviour changes:** update the relevant README section (handshake, `failed_message`, queuing, session
   tracking) in the same change.
 - **Database:** never edit an existing Flyway migration. Add a new `V<n+1>__*.sql` file.
-
-## Git
-
-- Work on a branch, not `main`. Commit messages are short imperative sentences (for example "Simplify SessionHandler").
-- Before committing, run `./gradlew build` and make sure it passes. It includes static analysis.
