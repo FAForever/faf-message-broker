@@ -75,6 +75,9 @@ not `session`, so they import the classes under test.
   `application.yml`, and document it in the README configuration table. Infrastructure values that are not part of the
   typed mapping go under `reference.faf.*`.
 - **Metrics.** Meter names use the `faf.` prefix (for example `faf.messages.dropped` with a `direction` tag).
+  Method-level meters use `@Timed`/`@Counted`. Meters registered in code live in `MessageMetrics` (`message/`) and
+  `SessionMetrics` (`session/`), not in the beans that use them, so component tests mock them with `@InjectMock`
+  instead of supplying a `MeterRegistry`.
 
 ## Testing conventions
 

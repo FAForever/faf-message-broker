@@ -129,6 +129,10 @@ mp:
 
 "%test":
   quarkus:
+    http:
+      test-port: 0
+    management:
+      test-port: 0
     scheduler:
       enabled: false
     log:
