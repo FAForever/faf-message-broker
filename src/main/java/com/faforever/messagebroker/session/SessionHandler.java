@@ -16,8 +16,6 @@ import com.faforever.messagebroker.session.SessionExecutorProducer.Outbound;
 import io.micrometer.core.annotation.Timed;
 import io.micrometer.core.aop.MeterTag;
 import io.micrometer.core.instrument.LongTaskTimer;
-import io.micrometer.core.instrument.MeterRegistry;
-import io.micrometer.core.instrument.Timer;
 import io.smallrye.jwt.auth.principal.JWTParser;
 import io.smallrye.jwt.auth.principal.ParseException;
 import jakarta.annotation.PreDestroy;
@@ -58,9 +56,7 @@ public class SessionHandler {
     private final CountDownLatch authenticatedLatch = new CountDownLatch(1);
     private final AtomicBoolean closed = new AtomicBoolean();
 
-    private final Timer outboundSendTimer;
-    private final Timer inboundSendTimer;
-    private final LongTaskTimer connectionTimer;
+    private final SessionMetrics sessionMetrics;
 
     private UserAgent userAgent = NO_USERAGENT;
     private final long sessionId = new SplittableRandom().nextLong(Long.MAX_VALUE);
@@ -70,28 +66,15 @@ public class SessionHandler {
     private LongTaskTimer.@Nullable Sample connectionSample;
 
     public SessionHandler(MessageBroker messageBroker, FAFProperties fafProperties,
-                          @RestClient PolicyClient policyClient, JWTParser jwtParser, MeterRegistry meterRegistry,
+                          @RestClient PolicyClient policyClient, JWTParser jwtParser, SessionMetrics sessionMetrics,
                           @Inbound ThreadPoolExecutor incomingExecutor, @Outbound ThreadPoolExecutor outgoingExecutor) {
-        this.outboundSendTimer = sendTimer(meterRegistry, "outbound");
-        this.inboundSendTimer = sendTimer(meterRegistry, "inbound");
-        this.connectionTimer = LongTaskTimer.builder("faf.connections")
-                                            .minimumExpectedValue(Duration.ofMillis(100))
-                                            .maximumExpectedValue(Duration.ofHours(1))
-                                            .publishPercentileHistogram()
-                                            .register(meterRegistry);
+        this.sessionMetrics = sessionMetrics;
         this.messageBroker = messageBroker;
         this.policyClient = policyClient;
         this.jwtParser = jwtParser;
         this.usePolicyServer = fafProperties.usePolicyServer();
         this.incomingExecutor = incomingExecutor;
         this.outgoingExecutor = outgoingExecutor;
-    }
-
-    private static Timer sendTimer(MeterRegistry meterRegistry, String direction) {
-        return Timer.builder("faf.send")
-                    .tag("direction", direction)
-                    .publishPercentileHistogram()
-                    .register(meterRegistry);
     }
 
     private void execute(ThreadPoolExecutor executor, Runnable task) {
@@ -129,7 +112,7 @@ public class SessionHandler {
             throw new IllegalStateException("Attempting to set connection when closed");
         }
         this.connection = connection;
-        connectionSample = connectionTimer.start();
+        connectionSample = sessionMetrics.connectionStarted();
         LOG.info("Connection established");
     }
 
@@ -199,7 +182,12 @@ public class SessionHandler {
             if (connection == null) {
                 throw new IllegalStateException("No connection set for session");
             }
-            outboundSendTimer.record(() -> connection.send(message));
+            long start = System.nanoTime();
+            try {
+                connection.send(message);
+            } finally {
+                sessionMetrics.recordOutboundSend(Duration.ofNanos(System.nanoTime() - start));
+            }
         });
         if (isKick(message)) {
             closeLater();
@@ -235,8 +223,12 @@ public class SessionHandler {
                 if (playerId == null) {
                     throw new IllegalStateException("No playerId set for session");
                 }
-                inboundSendTimer.record(() -> messageBroker.handleInboundMessage(
-                        new InboundPassthroughMessage(sessionId, playerId, passthrough)));
+                long start = System.nanoTime();
+                try {
+                    messageBroker.handleInboundMessage(new InboundPassthroughMessage(sessionId, playerId, passthrough));
+                } finally {
+                    sessionMetrics.recordInboundSend(Duration.ofNanos(System.nanoTime() - start));
+                }
             });
         }
     }

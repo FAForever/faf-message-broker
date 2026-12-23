@@ -1,8 +1,6 @@
 package com.faforever.messagebroker.session;
 
 import com.faforever.messagebroker.config.FAFProperties;
-import io.micrometer.core.instrument.Counter;
-import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.enterprise.context.Dependent;
 import jakarta.enterprise.inject.Disposes;
 import jakarta.enterprise.inject.Produces;
@@ -28,13 +26,11 @@ public class SessionExecutorProducer {
 
     private final AtomicLong executorCount = new AtomicLong();
     private final int maxQueueSize;
-    private final Counter inboundDroppedMessageCounter;
-    private final Counter outboundDroppedMessageCounter;
+    private final SessionMetrics sessionMetrics;
 
-    public SessionExecutorProducer(FAFProperties fafProperties, MeterRegistry meterRegistry) {
+    public SessionExecutorProducer(FAFProperties fafProperties, SessionMetrics sessionMetrics) {
         this.maxQueueSize = fafProperties.maxMessageQueueSize();
-        this.inboundDroppedMessageCounter = meterRegistry.counter("faf.messages.dropped", "direction", "inbound");
-        this.outboundDroppedMessageCounter = meterRegistry.counter("faf.messages.dropped", "direction", "outbound");
+        this.sessionMetrics = sessionMetrics;
     }
 
     @Produces
@@ -42,7 +38,7 @@ public class SessionExecutorProducer {
     @Inbound
     @Typed(ThreadPoolExecutor.class)
     public ThreadPoolExecutor inboundExecutor() {
-        return createExecutor("inbound", inboundDroppedMessageCounter);
+        return createExecutor("inbound", sessionMetrics::inboundMessageDropped);
     }
 
     @Produces
@@ -50,7 +46,7 @@ public class SessionExecutorProducer {
     @Outbound
     @Typed(ThreadPoolExecutor.class)
     public ThreadPoolExecutor outboundExecutor() {
-        return createExecutor("outbound", outboundDroppedMessageCounter);
+        return createExecutor("outbound", sessionMetrics::outboundMessageDropped);
     }
 
     void shutdownInboundExecutor(@Disposes @Inbound ThreadPoolExecutor executor) {
@@ -61,7 +57,7 @@ public class SessionExecutorProducer {
         executor.shutdownNow();
     }
 
-    private ThreadPoolExecutor createExecutor(String type, Counter droppedMessageCounter) {
+    private ThreadPoolExecutor createExecutor(String type, Runnable onMessageDropped) {
         return new ThreadPoolExecutor(0, 1, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>(maxQueueSize),
                                       Thread.ofVirtual()
                                             .name(type + "-" + executorCount.getAndIncrement() + "-", 0)
@@ -71,7 +67,7 @@ public class SessionExecutorProducer {
                                               LOG.info("Dropping {} message queued after session closed", type);
                                           } else {
                                               LOG.warn("Unable to queue {} message due to full capacity", type);
-                                              droppedMessageCounter.increment();
+                                              onMessageDropped.run();
                                           }
                                       });
     }

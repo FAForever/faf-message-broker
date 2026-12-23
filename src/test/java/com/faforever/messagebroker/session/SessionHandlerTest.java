@@ -10,13 +10,12 @@ import com.faforever.messagebroker.policy.PolicyClient;
 import com.faforever.messagebroker.policy.PolicyContents;
 import com.faforever.messagebroker.session.SessionExecutorProducer.Inbound;
 import com.faforever.messagebroker.session.SessionExecutorProducer.Outbound;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.core.instrument.LongTaskTimer;
 import io.quarkus.test.InjectMock;
 import io.quarkus.test.component.QuarkusComponentTest;
 import io.quarkus.test.component.TestConfigProperty;
 import io.smallrye.jwt.auth.principal.JWTParser;
 import io.smallrye.jwt.auth.principal.ParseException;
-import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.Dependent;
 import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Inject;
@@ -32,6 +31,7 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.node.StringNode;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -78,10 +78,15 @@ class SessionHandlerTest {
     @InjectMock
     private JWTParser jwtParser;
 
+    @InjectMock
+    private SessionMetrics sessionMetrics;
+
     private final TestLobbyConnection connection = new TestLobbyConnection();
+    private final LongTaskTimer.Sample connectionSample = mock();
 
     @BeforeEach
     void setConnection() {
+        when(sessionMetrics.connectionStarted()).thenReturn(connectionSample);
         sessionHandler.setConnection(connection);
     }
 
@@ -89,6 +94,25 @@ class SessionHandlerTest {
     @Timeout(1)
     void close() {
         sessionHandler.close();
+    }
+
+    @Test
+    void testConnectionTimed() throws Exception {
+        verify(sessionMetrics).connectionStarted();
+        verify(connectionSample, never()).stop();
+
+        sessionHandler.close();
+
+        connection.waitUntilClosed();
+        verify(connectionSample).stop();
+    }
+
+    @Test
+    void testOutboundSendTimed() throws Exception {
+        sessionHandler.send(new ConnectionMessage.Pong(""));
+
+        executors.outbound().awaitTaskCompleted();
+        verify(sessionMetrics).recordOutboundSend(any(Duration.class));
     }
 
     @Test
@@ -256,6 +280,7 @@ class SessionHandlerTest {
         executors.inbound().awaitTaskCompleted();
         verify(messageBroker).handleInboundMessage(
                 new InboundPassthroughMessage(sessionHandler.sessionId(), playerId, message));
+        verify(sessionMetrics).recordInboundSend(any(Duration.class));
     }
 
     @Test
@@ -385,9 +410,6 @@ class SessionHandlerTest {
         node.setAll(properties);
         return PassthroughMessage.of(node);
     }
-
-    @ApplicationScoped
-    static class TestMeterRegistry extends SimpleMeterRegistry {}
 
     /// Replaces the production session executors with ones that tests can pause and observe, so that tests
     /// synchronize on executor state rather than relying on timing.

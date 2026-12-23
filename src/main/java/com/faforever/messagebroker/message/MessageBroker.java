@@ -14,7 +14,6 @@ import com.faforever.messagebroker.message.service.OutboundTarget;
 import com.faforever.messagebroker.message.service.PlayerSessionState;
 import com.faforever.messagebroker.micrometer.ProtocolMessageCommandResolver;
 import com.faforever.messagebroker.session.SessionHandler;
-import com.faforever.messagebroker.session.UserAgent;
 import com.github.victools.jsonschema.generator.SchemaKeyword;
 import com.github.victools.jsonschema.generator.SchemaVersion;
 import com.networknt.schema.Error;
@@ -26,9 +25,6 @@ import com.networknt.schema.SpecificationVersion;
 import io.micrometer.core.annotation.Counted;
 import io.micrometer.core.annotation.Timed;
 import io.micrometer.core.aop.MeterTag;
-import io.micrometer.core.instrument.MeterRegistry;
-import io.micrometer.core.instrument.MultiGauge;
-import io.micrometer.core.instrument.Tags;
 import io.quarkus.scheduler.Scheduled;
 import io.smallrye.common.annotation.RunOnVirtualThread;
 import io.smallrye.reactive.messaging.rabbitmq.IncomingRabbitMQMetadata;
@@ -45,15 +41,12 @@ import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.node.StringNode;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 @Slf4j
 @ApplicationScoped
@@ -67,10 +60,11 @@ public class MessageBroker {
 
     private final LobbyCommandSchemaRepository lobbyCommandSchemaRepository;
 
-    private final Map<LobbySchemaKey, LobbySchemaRoute> lobbySchemas;
-    private final Map<Long, SessionHandler> sessionHandlerMap;
-    private final Map<Integer, Set<SessionHandler>> playerSessionMap;
-    private final MultiGauge userAgentMultiGauge;
+    private final MessageMetrics messageMetrics;
+
+    private final Map<LobbySchemaKey, LobbySchemaRoute> lobbySchemas = new ConcurrentHashMap<>();
+    private final Map<Long, SessionHandler> sessionHandlerMap = new ConcurrentHashMap<>();
+    private final Map<Integer, Set<SessionHandler>> playerSessionMap = new ConcurrentHashMap<>();
     private final Schema gameSchema;
 
     private final SchemaRegistry schemaRegistry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12);
@@ -79,7 +73,7 @@ public class MessageBroker {
                          @Channel("lobby-schema-request") Emitter<Map<String, String>> schemaRequestEmitter,
                          @Channel("lobby-inbound") Emitter<InboundPassthroughMessage> lobbyMessageEmitter,
                          @Channel("player-connection") Emitter<PlayerSessionState> playerConnectionEmitter,
-                         LobbyCommandSchemaRepository lobbyCommandSchemaRepository, MeterRegistry meterRegistry) {
+                         LobbyCommandSchemaRepository lobbyCommandSchemaRepository, MessageMetrics messageMetrics) {
         this.fafProperties = fafProperties;
         this.schemaRequestEmitter = schemaRequestEmitter;
         this.lobbyMessageEmitter = lobbyMessageEmitter;
@@ -87,18 +81,8 @@ public class MessageBroker {
         this.lobbyCommandSchemaRepository = lobbyCommandSchemaRepository;
         this.gameSchema = schemaRegistry.getSchema(SchemaLocation.of("gpg"),
                                                    PassthroughMessage.GPG.GAME_PASSTHROUGH_SCHEMA, InputFormat.JSON);
-        this.sessionHandlerMap = meterRegistry.gaugeMapSize("faf.sessions", Set.of(), new ConcurrentHashMap<>());
-        this.playerSessionMap = meterRegistry.gaugeMapSize("faf.players", Set.of(), new ConcurrentHashMap<>());
-        this.lobbySchemas = meterRegistry.gaugeMapSize("faf.schemas", Set.of(), new ConcurrentHashMap<>());
-        meterRegistry.gauge("faf.messages.queued", Tags.of("direction", "outbound"), sessionHandlerMap.values(),
-                            sessionHandlers -> sessionHandlers.stream()
-                                                              .mapToInt(SessionHandler::numOutboundQueuedMessages)
-                                                              .sum());
-        meterRegistry.gauge("faf.messages.queued", Tags.of("direction", "inbound"), sessionHandlerMap.values(),
-                            sessionHandlers -> sessionHandlers.stream()
-                                                              .mapToInt(SessionHandler::numInboundQueuedMessages)
-                                                              .sum());
-        this.userAgentMultiGauge = MultiGauge.builder("faf.user.agents").register(meterRegistry);
+        this.messageMetrics = messageMetrics;
+        messageMetrics.monitor(sessionHandlerMap, playerSessionMap, lobbySchemas);
     }
 
     @PostConstruct
@@ -331,7 +315,7 @@ public class MessageBroker {
                                                             new PlayerSessionState.State.New(
                                                                     fafProperties.playerSessionStatusExpiry())));
 
-        updateUserAgentGauge();
+        messageMetrics.updateUserAgents(List.copyOf(sessionHandlerMap.values()));
     }
 
     public void unregisterSession(int playerId, SessionHandler sessionHandler) {
@@ -354,32 +338,7 @@ public class MessageBroker {
             return sessions.isEmpty() ? null : sessions;
         });
 
-        updateUserAgentGauge();
-    }
-
-    private void updateUserAgentGauge() {
-        List<MultiGauge.Row<Number>> rows = sessionHandlerMap.values()
-                                                             .stream()
-                                                             .map(SessionHandler::userAgent)
-                                                             .collect(Collectors.groupingBy(Function.identity(),
-                                                                                            HashMap::new,
-                                                                                            Collectors.counting()))
-                                                             .entrySet()
-                                                             .stream()
-                                                             .map(entry -> {
-                                                                 UserAgent userAgent = entry.getKey();
-                                                                 String agent = userAgent.agent() == null ?
-                                                                                "unknown" :
-                                                                                userAgent.agent();
-                                                                 String version = userAgent.version() == null ?
-                                                                                  "unknown" :
-                                                                                  userAgent.version();
-                                                                 return MultiGauge.Row.of(
-                                                                         Tags.of("user_agent", agent, "version",
-                                                                                 version), entry.getValue());
-                                                             })
-                                                             .toList();
-        userAgentMultiGauge.register(rows, true);
+        messageMetrics.updateUserAgents(List.copyOf(sessionHandlerMap.values()));
     }
 
     private record LobbySchemaKey(

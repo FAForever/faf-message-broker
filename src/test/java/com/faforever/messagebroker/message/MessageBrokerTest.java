@@ -77,6 +77,8 @@ class MessageBrokerTest {
     private Emitter<PlayerSessionState> playerConnectionEmitter;
     @InjectMock
     private LobbyCommandSchemaRepository lobbyCommandSchemaRepository;
+    @InjectMock
+    private MessageMetrics messageMetrics;
 
     @Nested
     class Registration {
@@ -110,6 +112,17 @@ class MessageBrokerTest {
 
             verify(playerConnectionEmitter).send(new PlayerSessionState(PLAYER_ID, SESSION_ID_1, REMOTE_IP,
                                                                         new PlayerSessionState.State.Gone()));
+        }
+
+        @Test
+        void testRegistrationUpdatesUserAgents() {
+            messageBroker.registerSession(PLAYER_ID, sessionHandler);
+
+            verify(messageMetrics).updateUserAgents(List.of(sessionHandler));
+
+            messageBroker.unregisterSession(PLAYER_ID, sessionHandler);
+
+            verify(messageMetrics).updateUserAgents(List.of());
         }
 
         @Test
