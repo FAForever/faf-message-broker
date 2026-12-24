@@ -13,7 +13,6 @@ plugins {
 }
 
 group = "com.faforever"
-version = "1.0-SNAPSHOT"
 
 repositories {
     mavenCentral()
@@ -83,7 +82,6 @@ extraJavaModuleInfo {
 }
 
 group = "com.faforever.server"
-version = "1.0-SNAPSHOT"
 
 java {
     sourceCompatibility = JavaVersion.VERSION_25
