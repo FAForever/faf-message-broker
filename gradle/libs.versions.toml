@@ -39,6 +39,7 @@ jakarta-data-api = { module = "jakarta.data:jakarta.data-api" }
 hamcrest = { module = "org.hamcrest:hamcrest" }
 mockito-core = { module = "org.mockito:mockito-core" }
 awaitility = { module = "org.awaitility:awaitility" }
+micrometer-java21 = { module = "io.micrometer:micrometer-java21" }
 
 # Other
 json-schema-validator = { module = "com.networknt:json-schema-validator", version = "3.0.9" }

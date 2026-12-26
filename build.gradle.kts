@@ -45,6 +45,7 @@ dependencies {
     implementation(libs.quarkus.scheduler)
     implementation(libs.quarkus.micrometer.registry.prometheus)
     implementation(libs.flyway.database.postgresql)
+    implementation(libs.micrometer.java21)
 
     implementation(libs.jakarta.data.api)
     annotationProcessor(enforcedPlatform(libs.quarkus.bom))
