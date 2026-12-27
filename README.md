@@ -71,7 +71,7 @@ microservices:
 - **Bi-directional Passthrough & Routing**:
     - Inbound lobby and GPG (`target: game`) messages validated and published to RabbitMQ.
     - Inbound messages failing validation or lacking registered schemas trigger a structured `failed_message` client
-      response.
+      response that lists the reasons.
     - Outbound messages routed by target criteria: `Session(sessionId)`, `Player(playerId)`, or `All()`.
     - An outbound `notice` message with `style: kick` closes the receiving session after it is sent.
 - **Dynamic & Persisted Schema Registry**:
@@ -86,8 +86,8 @@ microservices:
     - Responds to on-demand active player session requests via RabbitMQ (`player-active-request`) using RPC reply-to
       routing.
 - **Zero-Downtime Session Management**: Thread-safe concurrent session maps tracking player-to-session relationships.
-- **Metrics & Health**: Micrometer metrics exported for Prometheus (sessions, players, queued/dropped messages, user
-  agents, message timings) and SmallRye Health checks, served on the Quarkus management interface.
+- **Metrics & Health**: Micrometer metrics exported for Prometheus (sessions, players, queued/dropped messages,
+  unknown/invalid messages, user agents, message timings) and SmallRye Health checks, served on the Quarkus management interface.
 - **Strict Code Quality & Null Safety**: Enforced with Error Prone and NullAway in JSpecify mode.
 
 ---
@@ -133,15 +133,23 @@ microservices:
        schema and published with routing key `inbound.gpg.<command>`.
     5. **Validation Error Reporting (`failed_message`)**: If an inbound message fails schema validation or specifies an
        unknown command (and `faf.publish-unknown-messages` is disabled), the broker rejects the message and sends a
-       `failed_message` (`FailedMessage`) directly back to the client session over WebSocket:
+       `failed_message` (`FailedMessage`) directly back to the client session over WebSocket. `message_key` is
+       `message.invalid` (message `Invalid message received`) for a message failing validation and `message.unknown`
+       (message `Unknown message received`) for an unknown command. `errors` lists why the message was rejected: one
+       entry per schema validation error, prefixed with the JSON Pointer of the offending value unless the error
+       concerns the message itself, or `Unknown command: <command>` for an unknown command:
        ```json
        {
          "command": "failed_message",
          "request_id": "<request_id_from_client_or_null>",
          "message": "Invalid message received",
-         "message_key": "message.invalid"
+         "message_key": "message.invalid",
+         "errors": ["/value: integer found, string expected"]
        }
        ```
+       Unknown commands are counted by the `faf.messages.unknown` counter (also when they are published), and messages
+       failing schema validation by the `faf.messages.invalid` counter, tagged `type` `lobby` or `game`. Lobby messages
+       are also tagged with their `command`; game messages are not, because their commands are not registered.
        Registered lobby schemas dynamically include an optional `request_id` property, allowing clients to correlate
        validation error responses with specific outbound requests.
 - **Session Message Queuing & Draining**:

@@ -37,7 +37,6 @@ import org.eclipse.microprofile.reactive.messaging.Emitter;
 import org.eclipse.microprofile.reactive.messaging.Incoming;
 import org.eclipse.microprofile.reactive.messaging.Message;
 import org.eclipse.microprofile.reactive.messaging.Metadata;
-import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.node.StringNode;
 
@@ -194,68 +193,68 @@ public class MessageBroker {
     public void handleInboundMessage(InboundPassthroughMessage inboundLobbyMessage) {
         switch (inboundLobbyMessage.message()) {
             case PassthroughMessage.Lobby lobbyPassthrough -> {
-                String route = validateLobbyPassthrough(lobbyPassthrough);
-                if (route == null) {
-                    sendMessageToSession(inboundLobbyMessage.sessionId(),
-                                         new FailedMessage(inboundLobbyMessage.message().requestId(),
-                                                           "Invalid message received", "message.invalid"));
-                    return;
+                String command = lobbyPassthrough.command();
+                LobbySchemaRoute lobbySchemaRoute = lobbySchemas.get(
+                        new LobbySchemaKey(command, LobbySchemaDetails.Direction.INBOUND));
+                String route;
+                if (lobbySchemaRoute == null) {
+                    messageMetrics.unknownMessageReceived();
+                    if (!fafProperties.publishUnknownMessages()) {
+                        LOG.info("Unknown message type: {}", lobbyPassthrough.message());
+                        sendFailedMessage(inboundLobbyMessage, "Unknown message received", "message.unknown",
+                                          List.of("Unknown command: " + command));
+                        return;
+                    }
+                    route = fafProperties.unknownMessageRoute();
+                } else {
+                    List<String> errors = validate(lobbySchemaRoute.schema(), lobbyPassthrough);
+                    if (!errors.isEmpty()) {
+                        messageMetrics.invalidLobbyMessageReceived(command);
+                        sendFailedMessage(inboundLobbyMessage, "Invalid message received", "message.invalid", errors);
+                        return;
+                    }
+                    route = lobbySchemaRoute.route();
                 }
 
-                String routingKey = "inbound.faf." + route + "." + lobbyPassthrough.command();
-                final OutgoingRabbitMQMetadata metadata = OutgoingRabbitMQMetadata.builder()
-                                                                                  .withRoutingKey(routingKey)
-                                                                                  .build();
-                lobbyMessageEmitter.send(Message.of(inboundLobbyMessage, Metadata.of(metadata)));
+                publishInbound(inboundLobbyMessage, "inbound.faf." + route + "." + command);
             }
             case PassthroughMessage.GPG gpgPassthrough -> {
-                if (!validateGPGPassthrough(gpgPassthrough)) {
-                    sendMessageToSession(inboundLobbyMessage.sessionId(),
-                                         new FailedMessage(inboundLobbyMessage.message().requestId(),
-                                                           "Invalid message received", "message.invalid"));
+                List<String> errors = validate(gameSchema, gpgPassthrough);
+                if (!errors.isEmpty()) {
+                    messageMetrics.invalidGameMessageReceived();
+                    sendFailedMessage(inboundLobbyMessage, "Invalid message received", "message.invalid", errors);
                     return;
                 }
 
-                String routingKey = "inbound.gpg." + gpgPassthrough.command();
-                final OutgoingRabbitMQMetadata metadata = OutgoingRabbitMQMetadata.builder()
-                                                                                  .withRoutingKey(routingKey)
-                                                                                  .build();
-                lobbyMessageEmitter.send(Message.of(inboundLobbyMessage, Metadata.of(metadata)));
+                publishInbound(inboundLobbyMessage, "inbound.gpg." + gpgPassthrough.command());
             }
         }
     }
 
-    private @Nullable String validateLobbyPassthrough(PassthroughMessage.Lobby lobbyPassthrough) {
-        String command = lobbyPassthrough.command();
-        LobbySchemaRoute lobbySchemaRoute = lobbySchemas.get(
-                new LobbySchemaKey(command, LobbySchemaDetails.Direction.INBOUND));
-        if (lobbySchemaRoute == null) {
-            if (!fafProperties.publishUnknownMessages()) {
-                LOG.info("Unknown message type: {}", lobbyPassthrough.message());
-                return null;
-            } else {
-                return fafProperties.unknownMessageRoute();
-            }
-        }
-
-        Schema schema = lobbySchemaRoute.schema();
-
-        List<Error> errors = schema.validate(lobbyPassthrough.message());
+    private static List<String> validate(Schema schema, PassthroughMessage passthroughMessage) {
+        List<Error> errors = schema.validate(passthroughMessage.message());
         if (!errors.isEmpty()) {
-            LOG.warn("Invalid message received. Error: {}, Message: {}", errors, lobbyPassthrough.message());
-            return null;
+            LOG.warn("Invalid message received. Error: {}, Message: {}", errors, passthroughMessage.message());
         }
-
-        return lobbySchemaRoute.route();
+        return errors.stream().map(MessageBroker::describe).toList();
     }
 
-    private boolean validateGPGPassthrough(PassthroughMessage.GPG gpgPassthrough) {
-        List<Error> errors = gameSchema.validate(gpgPassthrough.message());
-        if (!errors.isEmpty()) {
-            LOG.warn("Invalid message received. Error: {}, Message: {}", errors, gpgPassthrough.message());
-            return false;
-        }
-        return true;
+    /// The instance location is a JSON Pointer, which is empty for errors on the message itself.
+    private static String describe(Error error) {
+        String location = error.getInstanceLocation().toString();
+        return location.isEmpty() ? error.getMessage() : location + ": " + error.getMessage();
+    }
+
+    private void publishInbound(InboundPassthroughMessage inboundLobbyMessage, String routingKey) {
+        OutgoingRabbitMQMetadata metadata = OutgoingRabbitMQMetadata.builder().withRoutingKey(routingKey).build();
+        lobbyMessageEmitter.send(Message.of(inboundLobbyMessage, Metadata.of(metadata)));
+    }
+
+    private void sendFailedMessage(InboundPassthroughMessage inboundLobbyMessage, String message, String messageKey,
+                                   List<String> errors) {
+        sendMessageToSession(inboundLobbyMessage.sessionId(),
+                             new FailedMessage(inboundLobbyMessage.message().requestId(), message, messageKey,
+                                               errors));
     }
 
     @MDCPopulated

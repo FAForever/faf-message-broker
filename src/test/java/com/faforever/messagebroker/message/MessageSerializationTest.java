@@ -18,6 +18,8 @@ import org.skyscreamer.jsonassert.JSONCompareMode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -451,14 +453,16 @@ public class MessageSerializationTest {
 
     @Test
     void testFailedMessageSerialization() throws Exception {
-        FailedMessage failedMessage = new FailedMessage("12345", "Invalid message received", "message.invalid");
+        FailedMessage failedMessage = new FailedMessage("12345", "Invalid message received", "message.invalid",
+                                                        List.of("/value: integer found, string expected"));
 
         JSONAssert.assertEquals("""
                                 {
                                     "command": "failed_message",
                                     "request_id": "12345",
                                     "message": "Invalid message received",
-                                    "message_key": "message.invalid"
+                                    "message_key": "message.invalid",
+                                    "errors": ["/value: integer found, string expected"]
                                 }
                                 """, jsonMapper.writeValueAsString((ProtocolMessage.Outgoing) failedMessage),
                                 JSONCompareMode.NON_EXTENSIBLE);
@@ -471,11 +475,13 @@ public class MessageSerializationTest {
                                                                     "command": "failed_message",
                                                                     "request_id": "12345",
                                                                     "message": "Invalid message received",
-                                                                    "message_key": "message.invalid"
+                                                                    "message_key": "message.invalid",
+                                                                    "errors": ["/value: integer found, string expected"]
                                                                 }
                                                                 """, ProtocolMessage.Outgoing.class);
 
-        assertEquals(new FailedMessage("12345", "Invalid message received", "message.invalid"), message);
+        assertEquals(new FailedMessage("12345", "Invalid message received", "message.invalid",
+                                       List.of("/value: integer found, string expected")), message);
     }
 
     @Test

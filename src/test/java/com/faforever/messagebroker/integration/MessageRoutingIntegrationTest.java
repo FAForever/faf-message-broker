@@ -2,8 +2,11 @@ package com.faforever.messagebroker.integration;
 
 import com.faforever.messagebroker.domain.LobbyCommandSchema;
 import com.faforever.messagebroker.integration.RabbitMQTestClient.Received;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
 import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusTest;
+import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 import org.skyscreamer.jsonassert.JSONAssert;
 import org.skyscreamer.jsonassert.JSONCompareMode;
@@ -14,6 +17,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @QuarkusTest
 @WithTestResource(JwtKeyTestResource.class)
 class MessageRoutingIntegrationTest extends IntegrationTestBase {
+
+    @Inject
+    MeterRegistry meterRegistry;
+    @Inject
+    PrometheusMeterRegistry prometheusMeterRegistry;
 
     @Test
     void connectionMessageSchemasAreStoredAtStartup() {
@@ -68,10 +76,20 @@ class MessageRoutingIntegrationTest extends IntegrationTestBase {
                                       "command": "failed_message",
                                       "request_id": "request-1",
                                       "message": "Invalid message received",
-                                      "message_key": "message.invalid"
+                                      "message_key": "message.invalid",
+                                      "errors": ["/value: integer found, string expected"]
                                     }""", client.receive(), JSONCompareMode.NON_EXTENSIBLE);
             rabbit.clientMessages().assertNoMessage("inbound.", NO_MESSAGE_WAIT);
+            assertEquals(1, invalidLobbyMessages(command));
+            assertTrue(prometheusMeterRegistry.scrape()
+                                              .contains("faf_messages_invalid_total{command=\"%s\",type=\"lobby\"} 1.0"
+                                                                .formatted(command)),
+                       "invalid lobby messages should be exported next to the untagged game counter");
         }
+    }
+
+    private double invalidLobbyMessages(String command) {
+        return meterRegistry.counter("faf.messages.invalid", "type", "lobby", "command", command).count();
     }
 
     @Test
