@@ -67,6 +67,7 @@ class MessageBrokerTest {
                                                 """;
     private static final ObjectNode TEST_SCHEMA = (ObjectNode) new JsonMapper().readTree(SCHEMA_STRING);
     private static final String ROUTE = "route";
+    private static final String ADDITIONAL_KEY_ERROR = "property 'key' is not defined in the schema and the schema does not allow additional properties";
 
     @Inject
     MessageBroker messageBroker;
@@ -189,8 +190,10 @@ class MessageBrokerTest {
             messageBroker.handleInboundMessage(createInboundMessage(
                     Map.of("command", new StringNode(COMMAND), "request_id", new StringNode("12345"))));
             verifyNoInteractions(lobbyMessageEmitter);
-            verify(sessionHandler).send(
-                    new FailedMessage("12345", "Invalid message received", "message.invalid"));
+            verify(sessionHandler).send(new FailedMessage("12345", "Unknown message received", "message.unknown",
+                                                          List.of("Unknown command: test")));
+            verify(messageMetrics).unknownMessageReceived();
+            verify(messageMetrics, never()).invalidLobbyMessageReceived(any());
         }
 
         @Test
@@ -207,8 +210,10 @@ class MessageBrokerTest {
                                    new StringNode("12345"))));
 
             verifyNoInteractions(lobbyMessageEmitter);
-            verify(sessionHandler).send(
-                    new FailedMessage("12345", "Invalid message received", "message.invalid"));
+            verify(sessionHandler).send(new FailedMessage("12345", "Invalid message received", "message.invalid",
+                                                          List.of(ADDITIONAL_KEY_ERROR)));
+            verify(messageMetrics).invalidLobbyMessageReceived(COMMAND);
+            verify(messageMetrics, never()).unknownMessageReceived();
         }
 
         @Test
@@ -226,8 +231,10 @@ class MessageBrokerTest {
                                    new StringNode("12345"))));
 
             verifyNoInteractions(lobbyMessageEmitter);
-            verify(sessionHandler).send(
-                    new FailedMessage("12345", "Invalid message received", "message.invalid"));
+            verify(sessionHandler).send(new FailedMessage("12345", "Invalid message received", "message.invalid",
+                                                          List.of(ADDITIONAL_KEY_ERROR)));
+            verify(messageMetrics).invalidLobbyMessageReceived(COMMAND);
+            verify(messageMetrics, never()).unknownMessageReceived();
         }
 
         @Test
@@ -252,6 +259,8 @@ class MessageBrokerTest {
             OutgoingRabbitMQMetadata outgoingRabbitMQMetadata = metadata.get(OutgoingRabbitMQMetadata.class)
                                                                         .orElseThrow();
             assertEquals("inbound.faf.route." + COMMAND, outgoingRabbitMQMetadata.getRoutingKey());
+            verify(messageMetrics, never()).unknownMessageReceived();
+            verify(messageMetrics, never()).invalidLobbyMessageReceived(any());
         }
 
         @Test
@@ -272,6 +281,8 @@ class MessageBrokerTest {
             OutgoingRabbitMQMetadata outgoingRabbitMQMetadata = metadata.get(OutgoingRabbitMQMetadata.class)
                                                                         .orElseThrow();
             assertEquals("inbound.faf.legacy." + COMMAND, outgoingRabbitMQMetadata.getRoutingKey());
+            verify(messageMetrics).unknownMessageReceived();
+            verify(sessionHandler, never()).send(any());
         }
 
         @Test
@@ -280,7 +291,9 @@ class MessageBrokerTest {
                     createInboundMessage(Map.of("command", new StringNode("Test"), "target", new StringNode("game"))));
 
             verifyNoInteractions(lobbyMessageEmitter);
-            verify(sessionHandler).send(new FailedMessage("", "Invalid message received", "message.invalid"));
+            verify(sessionHandler).send(new FailedMessage("", "Invalid message received", "message.invalid",
+                                                          List.of("required property 'args' not found")));
+            verify(messageMetrics).invalidGameMessageReceived();
         }
 
         @Test

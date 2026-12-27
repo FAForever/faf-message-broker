@@ -2,6 +2,7 @@ package com.faforever.messagebroker.message;
 
 import com.faforever.messagebroker.session.SessionHandler;
 import com.faforever.messagebroker.session.UserAgent;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.MultiGauge;
 import io.micrometer.core.instrument.Tags;
@@ -20,10 +21,27 @@ public class MessageMetrics {
 
     private final MeterRegistry meterRegistry;
     private final MultiGauge userAgentMultiGauge;
+    private final Counter unknownMessageCounter;
+    private final Counter invalidGameMessageCounter;
 
     MessageMetrics(MeterRegistry meterRegistry) {
         this.meterRegistry = meterRegistry;
         this.userAgentMultiGauge = MultiGauge.builder("faf.user.agents").register(meterRegistry);
+        this.unknownMessageCounter = meterRegistry.counter("faf.messages.unknown");
+        this.invalidGameMessageCounter = meterRegistry.counter("faf.messages.invalid", "type", "game");
+    }
+
+    void unknownMessageReceived() {
+        unknownMessageCounter.increment();
+    }
+
+    /// Lobby messages are only validated when their command has a registered schema, so the command tag is bounded.
+    void invalidLobbyMessageReceived(String command) {
+        meterRegistry.counter("faf.messages.invalid", "type", "lobby", "command", command).increment();
+    }
+
+    void invalidGameMessageReceived() {
+        invalidGameMessageCounter.increment();
     }
 
     /// The gauges only hold weak references to the maps, so the caller must keep them alive.
