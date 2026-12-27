@@ -64,6 +64,7 @@ class LobbyWebSocketIntegrationTest extends IntegrationTestBase {
                                     JSONCompareMode.NON_EXTENSIBLE);
             assertEquals("application/json", update.contentType());
             assertEquals(2, update.deliveryMode(), "player session updates must be persistent");
+            assertEquals("60000", update.expiration(), "player session updates must expire after the refresh period");
         }
     }
 
@@ -86,6 +87,7 @@ class LobbyWebSocketIntegrationTest extends IntegrationTestBase {
                                 JSONCompareMode.NON_EXTENSIBLE);
         assertEquals("application/json", gone.contentType());
         assertEquals(2, gone.deliveryMode(), "player session updates must be persistent");
+        assertEquals("60000", gone.expiration(), "player session updates must expire after the refresh period");
     }
 
     @Test
