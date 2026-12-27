@@ -66,7 +66,8 @@ class RabbitMQTestClient {
         IncomingRabbitMQMetadata metadata = message.getMetadata(IncomingRabbitMQMetadata.class).orElseThrow();
         subscription.deliveries.add(new Received(metadata.getRoutingKey(),
                                                  new String(metadata.getBody(), StandardCharsets.UTF_8),
-                                                 metadata.getContentType(), metadata.getDeliveryMode()));
+                                                 metadata.getContentType(), metadata.getDeliveryMode(),
+                                                 metadata.getExpiration()));
         return message.ack();
     }
 
@@ -126,7 +127,8 @@ class RabbitMQTestClient {
             String routingKey,
             String body,
             @Nullable String contentType,
-            @Nullable Integer deliveryMode
+            @Nullable Integer deliveryMode,
+            @Nullable String expiration
     ) {}
 
     public static final class Subscription {
