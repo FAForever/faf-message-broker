@@ -52,6 +52,7 @@ class MessageBrokerTest {
     private static final long SESSION_ID_1 = 2;
     private static final long SESSION_ID_2 = 3;
     private static final String REMOTE_IP = "127.0.0.1";
+    private static final UserAgent USER_AGENT = new UserAgent("faf-client", "2.0");
 
     private static final String COMMAND = "test";
     private static final String SCHEMA_STRING = """
@@ -91,7 +92,7 @@ class MessageBrokerTest {
             when(sessionHandler.playerId()).thenReturn(PLAYER_ID);
             when(sessionHandler.sessionId()).thenReturn(SESSION_ID_1);
             when(sessionHandler.remoteIp()).thenReturn(REMOTE_IP);
-            when(sessionHandler.userAgent()).thenReturn(new UserAgent(null, null));
+            when(sessionHandler.userAgent()).thenReturn(USER_AGENT);
         }
 
         @Test
@@ -101,13 +102,13 @@ class MessageBrokerTest {
 
             verify(playerConnectionEmitter).send(new PlayerSessionState(PLAYER_ID, SESSION_ID_1, REMOTE_IP,
                                                                         new PlayerSessionState.State.New(
-                                                                                Duration.ofMinutes(5))));
+                                                                                Duration.ofMinutes(5), USER_AGENT)));
 
             messageBroker.sendPlayerSessionUpdates();
 
             verify(playerConnectionEmitter).send(new PlayerSessionState(PLAYER_ID, SESSION_ID_1, REMOTE_IP,
                                                                         new PlayerSessionState.State.Existing(
-                                                                                Duration.ofMinutes(5))));
+                                                                                Duration.ofMinutes(5), USER_AGENT)));
 
             messageBroker.unregisterSession(PLAYER_ID, sessionHandler);
 
@@ -149,7 +150,7 @@ class MessageBrokerTest {
                                                     .map(OutgoingRabbitMQMetadata::getRoutingKey)
                                                     .orElseThrow());
             assertEquals(new PlayerSessionState(PLAYER_ID, SESSION_ID_1, REMOTE_IP,
-                                                new PlayerSessionState.State.Existing(Duration.ofMinutes(5))),
+                                                new PlayerSessionState.State.Existing(Duration.ofMinutes(5), USER_AGENT)),
                          activeMessage.getPayload());
         }
 

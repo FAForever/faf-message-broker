@@ -193,6 +193,8 @@ Routing keys and binding patterns are defined once under `reference.faf.routing-
     - **`gone`**: Emitted via `player-connection` when a session disconnects or is unregistered.
     - **`existing`**: Periodically broadcast via `player-connection` as a keepalive heartbeat for all active sessions on
       a scheduled interval (`faf.player-session-status-refresh-period`, default `1m`).
+    - The `state` of `new` and `existing` includes the client's `user_agent` as `{agent, version}`, taken from its
+      `ask_session`. Both values are `null` if the client did not send them.
 - **Active Player Query (RPC)**:
     - Backend services can request an immediate snapshot of active players by publishing a message to the lobby
       exchange with routing key `player.session.request` (`player-active-request`) and a RabbitMQ `reply_to` queue.

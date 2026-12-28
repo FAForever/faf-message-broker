@@ -1,5 +1,6 @@
 package com.faforever.messagebroker.message.service;
 
+import com.faforever.messagebroker.session.UserAgent;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
@@ -19,9 +20,11 @@ public record PlayerSessionState(
                    @JsonSubTypes.Type(value = State.Gone.class, name = "gone"),})
     public sealed interface State {
 
-        record New(@JsonFormat(shape = JsonFormat.Shape.NUMBER_INT) Duration secondsToExpiry) implements State {}
+        record New(@JsonFormat(shape = JsonFormat.Shape.NUMBER_INT) Duration secondsToExpiry,
+                   UserAgent userAgent) implements State {}
 
-        record Existing(@JsonFormat(shape = JsonFormat.Shape.NUMBER_INT) Duration secondsToExpiry) implements State {}
+        record Existing(@JsonFormat(shape = JsonFormat.Shape.NUMBER_INT) Duration secondsToExpiry,
+                        UserAgent userAgent) implements State {}
 
         record Gone() implements State {}
 
