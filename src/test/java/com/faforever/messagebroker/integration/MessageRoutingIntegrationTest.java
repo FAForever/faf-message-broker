@@ -198,7 +198,11 @@ class MessageRoutingIntegrationTest extends IntegrationTestBase {
                                       "player_id": 38,
                                       "session_id": %d,
                                       "ip_address": "%s",
-                                      "state": {"@type": "existing", "seconds_to_expiry": 300}
+                                      "state": {
+                                        "@type": "existing",
+                                        "seconds_to_expiry": 300,
+                                        "user_agent": {"agent": "integration-test", "version": "1.0"}
+                                      }
                                     }""".formatted(sessionId, CLIENT_IP), reply.body(), JSONCompareMode.NON_EXTENSIBLE);
         }
     }

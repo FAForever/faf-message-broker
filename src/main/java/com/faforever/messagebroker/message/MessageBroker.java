@@ -149,7 +149,8 @@ public class MessageBroker {
                                                                                              sessionHandler.sessionId(),
                                                                                              sessionHandler.remoteIp(),
                                                                                              new PlayerSessionState.State.Existing(
-                                                                                                     fafProperties.playerSessionStatusExpiry()))))
+                                                                                                     fafProperties.playerSessionStatusExpiry(),
+                                                                                                     sessionHandler.userAgent()))))
                         .forEach(playerConnectionEmitter::send);
     }
 
@@ -182,7 +183,8 @@ public class MessageBroker {
                                                                                              sessionHandler.sessionId(),
                                                                                              sessionHandler.remoteIp(),
                                                                                              new PlayerSessionState.State.Existing(
-                                                                                                     fafProperties.playerSessionStatusExpiry()))))
+                                                                                                     fafProperties.playerSessionStatusExpiry(),
+                                                                                                     sessionHandler.userAgent()))))
                         .map(playerSessionState -> Message.of(playerSessionState, metadata))
                         .forEach(playerConnectionEmitter::send);
 
@@ -312,7 +314,8 @@ public class MessageBroker {
         });
         playerConnectionEmitter.send(new PlayerSessionState(playerId, sessionId, sessionHandler.remoteIp(),
                                                             new PlayerSessionState.State.New(
-                                                                    fafProperties.playerSessionStatusExpiry())));
+                                                                    fafProperties.playerSessionStatusExpiry(),
+                                                                    sessionHandler.userAgent())));
 
         messageMetrics.updateUserAgents(List.copyOf(sessionHandlerMap.values()));
     }

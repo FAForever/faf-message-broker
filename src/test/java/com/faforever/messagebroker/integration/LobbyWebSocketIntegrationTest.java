@@ -45,7 +45,7 @@ class LobbyWebSocketIntegrationTest extends IntegrationTestBase {
     void newPlayerSessionIsPublishedOnAuthentication() throws Exception {
         try (LobbyTestClient client = connect()) {
             client.send("""
-                        {"command": "ask_session", "request_id": "session-1"}""");
+                        {"command": "ask_session", "request_id": "session-1", "user_agent": "faf-client", "version": "2.0"}""");
             long sessionId = jsonMapper.readTree(client.receive()).get("session").longValue();
 
             client.send("""
@@ -59,7 +59,11 @@ class LobbyWebSocketIntegrationTest extends IntegrationTestBase {
                                       "player_id": 12,
                                       "session_id": %d,
                                       "ip_address": "%s",
-                                      "state": {"@type": "new", "seconds_to_expiry": 300}
+                                      "state": {
+                                        "@type": "new",
+                                        "seconds_to_expiry": 300,
+                                        "user_agent": {"agent": "faf-client", "version": "2.0"}
+                                      }
                                     }""".formatted(sessionId, CLIENT_IP), update.body(),
                                     JSONCompareMode.NON_EXTENSIBLE);
             assertEquals("application/json", update.contentType());
